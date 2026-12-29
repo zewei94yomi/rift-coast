@@ -160,3 +160,9 @@ Original historical-scene illustration for a WWII strategy game's cinematic prol
 ## 11.0 英文兵种配音与剧情插画
 
 兵种语音使用 Sound 的原创英文声线，按角色混成独立的单声道 WAV 供游戏按需载入。原始素材、续作文件和工作区声线标识不随项目发布。选择、移动、攻击与特殊作业的文本及各句时间位于 public/callbook.js。参见[语音清单](VOICES.md)以及[战役分镜图与提示词](ART11.md)。
+
+## 12.0 战场特效
+
+- [体积素材生成器](tools/volumes.cpp) 用三维噪声、体积光线步进和热辐射色阶生成 [40 帧蘑菇云](public/assets/mushroom.webp)及[烟、尘、雾和火](public/assets/vapor.webp)。重新生成时需 C++17 编译器和 libwebp，命令见源码首行注释。游戏直接使用预渲染图集。
+- 运输机、悬挂伞具、支援徽图、闪电分枝和瞄准刻度均在项目内绘制。代码分别见 [airlift.js](public/airlift.js)、[payloads.js](public/payloads.js)、[lightning.js](public/lightning.js) 与 [designator.js](public/designator.js)。[detonations.js](public/detonations.js) 按模拟时间合成冲击波、抛射物和烟柱。
+- [战场预览](previews/v12/skills.mp4)使用本项目的游戏引擎输出测试对局，未添加音乐或音轨。该文件不计入网页下载和离线资源包。

@@ -1,3 +1,4 @@
+import {dressSupport} from './payloads.js'
 import {supportRate,secondsTo,supportTip,stationTip} from './support-clock.js'
 import {portrait} from './portraits.js'
 import {contact} from './contact.js'
@@ -110,6 +111,7 @@ export class Battle {
     this.side=side(player,g)
     this.def=type=>defFor(this.g,this.player,type)
     this.faction=g.factions[player]
+    dressSupport(this.faction)
     this.country=countryOf(g,player)
     const nation=COUNTRIES[this.country]
     label($('nation'),nation.name)

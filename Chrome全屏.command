@@ -9,7 +9,7 @@ fi
 port=${PORT:-8088}
 url="http://127.0.0.1:$port"
 game_ready() {
-  curl --noproxy '*' --max-time 2 -fsI "$url/game.webmanifest" | grep -iq '^X-Rift-Version: 11\.0[[:space:]]*$'
+  curl --noproxy '*' --max-time 2 -fsI "$url/game.webmanifest" | grep -iq '^X-Rift-Version: 12\.0[[:space:]]*$'
 }
 if ! game_ready; then
   PORT="$port" node server.js &

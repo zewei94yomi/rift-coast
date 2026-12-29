@@ -1,10 +1,20 @@
-# 裂岸行动 · RIFT COAST 11.0
+# 裂岸行动 · RIFT COAST 12.0
 
 原创网页即时战略游戏。可游玩两条单人剧情战役、单人挑战电脑，或在同一局域网双人至九人对战、组队打电脑。手机和 iPad 请横屏使用。
 
 [直接游玩](https://zewei94yomi.github.io/rift-coast/)　·　[下载局域网版](https://github.com/zewei94yomi/rift-coast/archive/refs/heads/main.zip)　·　[网页离线指南](PAGES.md)
 
-![战役中的第二封电报](previews/v11/1366-intercept.png)
+## 12.0 战场特效
+
+[观看 19 秒无声演示](https://raw.githubusercontent.com/zewei94yomi/rift-coast/main/previews/v12/skills.mp4)　·　[查看手机横屏画面](previews/v12/landing.png)
+
+| 闪电风暴 | 核弹 |
+| --- | --- |
+| ![云层下的多点放电](previews/v12/storm.jpg) | ![蘑菇云和沿地面扩散的尘浪](previews/v12/nuclear.jpg) |
+
+支援栏从左至右为中继站、空投、弹幕和本阵营的超级武器。选定支援后，地面的刻度圈显示作用范围。发射后，白色弧线随倒计时缩短。核弹会伤及友军，注意提前撤出 15 格范围。
+
+雷暴连续放电三轮，弹幕依次命中七个落点。运输机投下的补给箱标示装甲空投，五顶小伞标示伞兵突降。系统启用“减少动态效果”后，游戏会减弱闪光并减少粒子。演示使用测试对局预先建好基地，由游戏引擎逐帧输出。
 
 ## 这一次，船上还差六个人
 

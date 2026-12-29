@@ -21,3 +21,4 @@ node_modules/
 
 /previews/*
 !/previews/v11/
+!/previews/v12/
