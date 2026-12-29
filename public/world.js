@@ -1,3 +1,4 @@
+import {FogLayer,observedEvent} from './vision.js'
 import {skyAt,skyLight,nightLights,weatherVeil} from './weather.js'
 import {Imprints} from './imprints.js'
 import {puff} from './atmosphere.js'
@@ -6,7 +7,7 @@ import {storm} from './lightning.js'
 import {touchdown} from './airlift.js'
 import {impact,nuclear,fallingShell,armNuclear,releaseNuclear} from './detonations.js'
 import {teamColors,flagColors,slotName} from './livery.js'
-import {radarOnline,DEFS,defFor,maxHp,weaponRange,sightFor,side,allied as friendlyTo,spottedBy,occupiedSeats,landingPoint,visible,canPlace,BEACON_RADIUS,BEACON_SIGHT,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
+import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,spottedBy,occupiedSeats,landingPoint,visible,canPlace,BEACON_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
 import {drawEntity,drawBeacon,muzzle,prepareModels} from './sprites.js'
 import {Terrain} from './terrain.js'
 import {facing} from './map.js'
@@ -17,11 +18,11 @@ import {ordnance} from './ordnance.js'
 import {thrust,bombing,fallingAircraft} from './airpower.js'
 import {SoundStage,planRound,trimEffects} from './engagement.js'
 
-const heights={transport:44,submarine:34,carrier:66,shipyard:105,lab:108,superweapon:126,flak:63,bunker:38,beamTower:91,depot:72,mcv:49,assault:51,aa:52,fighter:94,cutter:37,destroyer:59,cruiser:61,heavy:36,commando:37,sniper:36,hq:180,power:123,refinery:139,barracks:83,factory:118,radar:115,airfield:134,turret:65,wall:46,heli:80,rifle:34,rocket:34,harvester:39}
-Object.assign(heights,{blastTank:43,blastCar:41,engineer:39,radTrooper:40,siegeGun:84,falcon:101,para:37,sharpshooter:40,grenadier:42,saboteur:42,tankHunter:50})
+const heights={transport:44,submarine:34,carrier:66,shipyard:105,lab:108,superweapon:126,flak:63,bunker:38,beamTower:91,depot:72,mcv:49,assault:51,aa:52,fighter:94,cutter:37,destroyer:59,cruiser:61,heavy:36,commando:37,mortar:36,hq:180,power:123,refinery:139,barracks:83,factory:118,radar:115,airfield:134,turret:65,wall:46,heli:80,rifle:34,rocket:34,harvester:39}
+Object.assign(heights,{teslaTank:58,blastCar:41,engineer:39,radTrooper:40,siegeGun:84,falcon:101,para:37,sharpshooter:40,saboteur:42,tankHunter:50})
 function modelTop(e){
   const h=heights[e.type]||39
-  if(e.type!=='siegeGun'&&e.type!=='grenadier'&&e.type!=='tankHunter')return h
+  if(e.type!=='siegeGun'&&e.type!=='tankHunter')return h
   // Keep the bar clear when the long barrel points up the screen.
   const tip=muzzle(e.type,e.turretAngle??e.angle)
   return Math.max(h,-tip.y+4-Math.abs(tip.x)*.45)
@@ -61,7 +62,7 @@ function label(c,x,y,z,text,color){
   c.restore()
 }
 
-// The same soft stamps serve every shell, plume and sight disc. Reusing alpha
+// The same soft stamps serve every shell and plume. Reusing alpha
 // textures avoids allocating dozens of gradients for every frame of a firefight.
 const brushes=new Map()
 function brush(name){
@@ -73,10 +74,9 @@ function brush(name){
     smoke:[[0,'#52504d'],[.44,'#3b3837e3'],[.7,'#343338ac'],[1,'#2a2b2e00']],
     dust:[[0,'#d6c091'],[.46,'#c3aa86b9'],[1,'#c6a57b00']],
     steam:[[0,'#fffcec'],[.5,'#fff9e7a3'],[1,'#c8b39700']],
-    sight:[[0,'#000'],[.78,'#000'],[.9,'#000000b4'],[1,'#0000']],
     ash:[[0,'#211915ec'],[.52,'#402c23d7'],[.84,'#48271d6f'],[1,'#3c241900']]
   }
-  const n=name==='sight'?128:36, c=surface(n*2,n*2)
+  const n=36, c=surface(n*2,n*2)
   const gradient=c.createRadialGradient(n,n,0,n,n,n)
   for(const [fraction,color] of colors[name])gradient.addColorStop(fraction,color)
   c.fillStyle=gradient;c.fillRect(0,0,n*2,n*2)
@@ -145,15 +145,14 @@ function shotEvent(e,g){
   const angle=Math.atan2(e.ty-e.y,e.tx-e.x)
   const red=g.factions[e.owner]==='soviet',type=e.type,weapon=defFor(g,e.owner,type)
   const tip=muzzle(type,angle,red)
-  const p={x:origin.x+tip.x,y:origin.y+tip.y}
+  const p=e.jump?{x:origin.x,y:origin.y-(DEFS[e.jumpFrom]?.kind==='building'?34:14)}:{x:origin.x+tip.x,y:origin.y+tip.y}
   const end={x:d.x,y:d.y-(['fighter','falcon'].includes(e.targetType)?68:e.targetType==='heli'?55:DEFS[e.targetType]?.kind==='building'?34:14)}
   if(e.kind==='link')end.y=d.y+tip.y
   const discharge=red&&(type==='turret'||type==='commando')
   const light=['rifle','para','sharpshooter','scout','harvester','mcv'].includes(type)||!red&&['commando','bunker','cutter'].includes(type)
-  const arc=type==='grenadier'?clamp(Math.hypot(d.x-p.x,d.y-p.y)*.39,27,96):
-    type==='arty'||type==='siegeGun'||red&&['sniper','cruiser','assault'].includes(type)?Math.min(150,Math.hypot(d.x-p.x,d.y-p.y)*.46):
+  const arc=type==='arty'||type==='siegeGun'||red&&['mortar','cruiser','assault'].includes(type)?Math.min(150,Math.hypot(d.x-p.x,d.y-p.y)*.46):
     ['rocket','destroyer'].includes(type)||!red&&['aa','flak','fighter','falcon'].includes(type)||red&&type==='heli'?31:0
-  const beam=!red&&(weapon.pierce||type==='heavy'||type==='sniper')
+  const beam=!red&&(weapon.pierce||type==='heavy')
   return {...e,discharge,red,p,end,light,arc,beam,flame:!!weapon.cone,pierce:weapon.pierce||0,
     salvo:type==='arty'&&red,flight:weapon.cone?.38:beam?.22:light?.11:arc>42?.39:arc?.285:.185}
 }
@@ -197,7 +196,62 @@ function opticalPulse(c,e,t,low){
     }
   }
 }
+// A fast ionisation front, a second pulse and a fine, fading corona.
+// Sample the same path for the halo and filament. Branches use the hit
+// position as their source, so the secondary arc never returns to the coil.
+function coilArc(c,e,t,low,reduced){
+  const {p,end,jump}=e
+  const age=t-(jump?.055:0)
+  if(age<0||age>.37)return
+  const dx=end.x-p.x,dy=end.y-p.y,L=Math.hypot(dx,dy)||1
+  const seed=e.id*73+(reduced?0:Math.floor(age*23)*49)
+  const n=clamp(Math.ceil(L/(low?13:5)),7,68)
+  const size=jump?.65:1,fade=(1-age/.37)**1.6
+  const pulse=reduced?1:.77+.23*Math.cos(age*61)
+  c.save()
+  c.globalCompositeOperation='lighter'
+  c.lineJoin=c.lineCap='round'
+  // A slow bow with high-frequency kinks and thin, irregular side
+  // streamers. All levels are drawn from the same tick and event number.
+  const core=new Path2D(),streamers=new Path2D()
+  core.moveTo(p.x,p.y)
+  for(let i=1;i<=n;i++){
+    const f=i/n,k=seed+i*16.27
+    const bend=(Math.sin(k*k)*4.2+Math.cos(k*.018)*10+Math.sin(k*.006)*15)*size*Math.sin(f*Math.PI)
+    const x=p.x+dx*f-bend*dy/L,y=p.y+dy*f+bend*dx/L
+    core.lineTo(x,y)
+    if(!low&&!jump&&i>4&&i<n-5&&Math.cos(k*k)>.92){
+      const v=(i%2?1:-1)*.68
+      streamers.moveTo(x,y)
+      for(let j=1;j<8;j++){
+        const u=j*5+Math.sin(k*j)*4,w=j*v*7+Math.cos(k+j*j)*6
+        streamers.lineTo(x+(dx*u-dy*w)/L,y+(dy*u+dx*w)/L)
+      }
+    }
+  }
+  c.globalAlpha=fade*pulse
+  function channel(color,w,path=core){c.lineWidth=w*size;c.strokeStyle=color;c.stroke(path)}
+  if(!low){
+    channel('#4538ea20',20)
+    channel('#403afa34',11)
+    channel('#504dff66',3,streamers)
+    channel('#a8deff',.75,streamers)
+  }
+  channel('#294dffa3',5.4)
+  channel('#63bfff',2.6)
+  channel('#efffff',1.15)
+  stamp(c,'ion',p.x,p.y,38*size,.66*fade*pulse)
+  stamp(c,'ion',end.x,end.y,64*size,.6*fade)
+  stamp(c,'flash',end.x,end.y,17*size,.7*fade*pulse)
+  c.globalAlpha=fade
+  if(!low&&!reduced)for(let i=0;i<9;i++){
+    const a=e.id+i*2.4,v=(80+i*18)*size,x=end.x+Math.cos(a)*v*age,y=end.y+Math.sin(a)*v*age+240*age*age
+    line(c,x,y,x+Math.cos(a)*6,y+Math.sin(a)*6,'#a9eaff',1.5)
+  }
+  c.restore()
+}
 function tracer(c,e,t,low,reduced){
+  if(e.type==='teslaTank')return coilArc(c,e,t,low,reduced)
   if(e.profile?.kind==='bomb')return bombing(c,e,t,low,reduced)
   if(ordnance(c,e,t,low,reduced))return
   if(e.type==='beamTower')return opticalPulse(c,e,t,low)
@@ -215,7 +269,7 @@ function tracer(c,e,t,low,reduced){
   if(t<flight){
     if(e.beam){
       const dist=Math.max(1,Math.hypot(dx,dy*2)),extend=e.pierce*rt2*40/dist
-      const r=e.type==='sniper'?1:e.type==='heavy'?2.4:e.type==='cruiser'?6:4
+      const r=e.type==='heavy'?2.4:e.type==='cruiser'?6:4
       const travel=Math.min(1,k*4)*(1+extend),x=p.x+dx*travel,y=p.y+dy*travel
       c.save()
       c.globalAlpha=Math.max(0,1-k*k)
@@ -435,15 +489,7 @@ export class World {
     this.flags=flagColors(game)
     prepareModels(this.teams,game.factions)
     this.terrain=new Terrain(game.seed)
-    this.fog=document.createElement('canvas')
-    this.fog.width=this.size*10
-    this.fog.height=this.size*5
-    const explored=surface(this.fog.width,this.fog.height)
-    this.explored=explored.canvas
-    explored.fillStyle='#0b1622'
-    explored.fillRect(0,0,this.fog.width,this.fog.height)
-    explored.globalCompositeOperation='destination-out'
-    this.lastFog=-1
+    this.fog=new FogLayer(game,owner)
     this.lastEvent=0
     this.effects=[]
     this.stage=new SoundStage()
@@ -551,7 +597,8 @@ export class World {
     this.watchSize?.disconnect()
     this.terrain.destroy()
     releaseNuclear()
-    this.fog.width=this.explored.width=this.canvas.width=1
+    this.fog.destroy()
+    this.canvas.width=1
     this.history.clear()
     this.recoil.clear()
   }
@@ -568,7 +615,7 @@ export class World {
       this.span=clamp(g.time-(this.tick??g.time),.05,.17)
       this.tick=g.time
       this.elapsed=0
-      this.alive=b.send?g.entities:g.entities.filter(e=>spottedBy(g,this.owner,e))
+      this.alive=b.send?g.entities:g.entities.filter(e=>e.hp>0&&spottedBy(g,this.owner,e))
       const present=new Set()
       for(const e of this.alive){
         if(building(e))continue
@@ -603,8 +650,7 @@ export class World {
         this.lastEvent=e.id
         const duration=eventDuration[e.kind]
         if((!duration&&e.kind!=='sortie')||e.kind==='deposit'&&(e.owner!==this.owner||!e.value))continue
-        if(e.kind!=='super'&&e.kind!=='capture'&&e.kind!=='barrage'&&e.kind!=='drop'&&e.owner!==this.owner&&
-           !visible(g,this.owner,e.x,e.y)&&(e.tx==null||!visible(g,this.owner,e.tx,e.ty)))continue
+        if(observedEvent(g,this.owner,e,this.alive)!==e)continue
         const item=e.kind==='shot'||e.kind==='link'?shotEvent(e,g):{...e,p:project(e),red:g.factions[e.owner]==='soviet'}
         if(e.kind==='sortie'){this.stage.add(item);continue}
         item.duration=duration
@@ -635,36 +681,9 @@ export class World {
     this.time=g.time+(this.finishTime||this.fraction*(b.send?this.span:.05))
   }
   fogOfWar(g){
-    if(g.time-this.lastFog>.09){
-      this.lastFog=g.time
-      const f=this.fog.getContext('2d'),seen=this.explored.getContext('2d')
-      const stamp=brush('sight')
-      const reveal=(e,r)=>{
-        const x=(e.x-e.y)*5+this.size*5,y=(e.x+e.y)*2.5
-        seen.drawImage(stamp,x-r,y-r/2,2*r,r)
-        f.drawImage(stamp,x-r,y-r/2,2*r,r)
-      }
-      f.globalCompositeOperation='copy'
-      const lit=radarOnline(g,this.owner)
-      f.fillStyle=lit?'#00000000':'#0b1b2998';f.fillRect(0,0,this.fog.width,this.fog.height)
-      f.globalCompositeOperation='destination-out'
-      for(const e of g.entities)if(friendlyTo(e.owner,this.owner,g))reveal(e,sightFor(g,e)*7.8)
-      if(g.beacon?.owner===side(this.owner,g))reveal(g.beacon,BEACON_SIGHT*7.8)
-      f.globalCompositeOperation='source-over'
-      f.globalAlpha=lit?.85:.6
-      f.drawImage(this.explored,0,0)
-      f.globalAlpha=1
-      // Outside the isometric world, leave the entire nav grid unobscured.
-      f.globalCompositeOperation='destination-in'
-      diamond(f,this.fog.width/2,this.fog.height/2,this.size/8)
-      f.fillStyle='#fff';f.fill()
-      f.globalCompositeOperation='source-over'
-    }
-    this.c.globalAlpha=.81
-    this.c.drawImage(this.fog,-this.size*40,0,this.size*80,this.size*40)
-    this.c.globalAlpha=1
+    this.fog.update(g)
+    this.fog.paint(this.c,0,0,40,20)
   }
-
   buildArea(g,type,interacting=false){
     // A teammate can deploy an HQ or sell a building while we pan. Refresh
     // immediately for those changes and when jumping to a different base.

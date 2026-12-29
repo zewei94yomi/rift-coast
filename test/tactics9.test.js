@@ -68,7 +68,7 @@ test('responders respect a 12-cell call radius, work assignments, weapon class, 
 test('a call cannot redirect logistics, demolition units or an explicit attack, even during prolonged fire',()=>{
   const g=battlefield()
   const site=spawn(g,0,'power',20,10),enemy=spawn(g,1,'tank',25.5,9.5)
-  const utility=spawn(g,0,'mcv',10.5,7.5),bomb=spawn(g,0,'blastTank',14.5,14.5)
+  const utility=spawn(g,0,'mcv',10.5,7.5),bomb=spawn(g,0,'blastCar',14.5,16.5)
   const firing=spawn(g,2,'tank',12.5,9.5),target=spawn(g,1,'harvester',6.5,9.5)
   updateBase(g)
   order(g,target,'stop')

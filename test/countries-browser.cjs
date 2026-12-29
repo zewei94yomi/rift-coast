@@ -138,7 +138,6 @@ async function run(browser,base,countries,country,width,height,formation,faction
     const rolled=state.countries[0],def=countries[rolled]
     for(const [id,c] of Object.entries(countries)){
       assert.equal(state.catalog.includes(c.special),id===rolled,c.special)
-      if(c.troop)assert.equal(state.catalog.includes(c.troop),id===rolled,c.troop)
     }
     assert.equal(await p.locator('#nation').textContent(),def.name)
     await act('national')
@@ -149,12 +148,11 @@ async function run(browser,base,countries,country,width,height,formation,faction
       return r.top>=c.top-1&&r.bottom<=c.bottom+1
     })
     assert.ok(inside,'National shortcut should reveal the card')
-    if(def.troop){
-      await act('national')
-      assert.equal(await card.getAttribute('data-value'),def.troop)
-      await act('national')
-      assert.equal(await card.getAttribute('data-value'),def.special)
-    }
+    assert.equal(state.catalog.includes('sniper'),false)
+    assert.equal(state.catalog.includes('mortar'),def.faction==='soviet')
+    assert.equal(state.catalog.includes('grenadier')||state.catalog.includes('blastTank'),false)
+    await act('national')
+    assert.equal(await card.getAttribute('data-value'),def.special)
     assert.equal(await p.evaluate(()=>Object.entries(window.gameplay().me).some(([k,q])=>k.endsWith('Queue')&&q.length)),false)
     if(country==='iraq'||country==='libya')await shot(country==='iraq'?'shortcut':'compact')
     if(country==='iraq'&&browser.browserType()===chromium)await gestures(p,act)

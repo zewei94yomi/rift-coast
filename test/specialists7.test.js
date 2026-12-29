@@ -15,14 +15,15 @@ function stage(g,owner,type,x,y,source='rifle'){
   if(defFor(g,owner,type).kind==='unit')issue(g,owner,{kind:'stop',ids:[e.id]})
   return e
 }
-for(const [id,{faction,special,troop=special}] of Object.entries(COUNTRIES))test(id+' unlocks only its own national equipment, common troops stay available',()=>{
+for(const [id,{faction,special}] of Object.entries(COUNTRIES))test(id+' unlocks only its own national equipment, common troops stay available',()=>{
   const g=createGame({ai:false,seed:11,countries:[id],factions:[faction]})
   const p=g.players[0]
-  const own=new Set([special,troop])
+  const own=new Set([special])
   for(const type of [...own,'engineer'])assert.match(canProduce(g,0,type),/需要/)
   const buildings=['airfield','radar','lab','factory','barracks']
   for(const [i,type] of buildings.entries())stage(g,0,type,28+i*5,25,['rifle','rifle','rifle','tank','scout'][i])
-  for(const type of ['engineer','tank','rifle','sniper','fighter','bunker'])assert.equal(canProduce(g,0,type),true,type)
+  for(const type of ['engineer','tank','rifle','fighter','bunker'])assert.equal(canProduce(g,0,type),true,type)
+  assert.equal(canProduce(g,0,'mortar')===true,faction==='soviet')
   assert.equal(canProduce(g,0,'beamTower')===true,faction==='allies')
   assert.equal(canPlace(g,0,'siegeGun',18,148),id==='france')
   for(const [type,{faction:army,country}] of Object.entries(DEFS)){
@@ -53,13 +54,13 @@ test('German tank hunters seek armour in transit without switching off their rou
   assert.notEqual(command(g,0,{...order,target:air.id}),true)
   issue(g,0,{kind:'move',ids:[hunter.id],x:78.5,y:80.5})
   step(g)
-  assert.equal(tank.hp,defFor(g,1,'tank').hp-173)
+  assert.equal(tank.hp,defFor(g,1,'tank').hp-187)
   assert.equal(rifle.hp,defFor(g,1,'rifle').hp)
   assert.ok(hunter.moving)
   assert.equal(hunter.order,'move')
   issue(g,0,{...order,target:rifle.id})
   run(g,47)
-  assert.equal(rifle.hp,defFor(g,1,'rifle').hp-18)
+  assert.equal(rifle.hp,defFor(g,1,'rifle').hp-10)
 })
 
 test('Cuban saboteurs are infantry, injure nearby troops on both sides and leave distant troops unharmed',()=>{
@@ -90,31 +91,16 @@ test('intercepting a Cuban saboteur at range prevents its blast',()=>{
   assert.equal(g.events.filter(e=>e.kind==='detonation').length,0)
 })
 
-test('French grenadiers train with a radar, splash nearby enemies and spare aircraft and friendly troops',()=>{
+test('French defence has the only national unlock, retired orders are rejected without charging',()=>{
   const g=createGame({seed:11,ai:false,countries:['france','ussr']})
   stage(g,0,'barracks',12,150)
-  assert.match(canProduce(g,0,'grenadier'),/雷达/)
   stage(g,0,'radar',16,150)
-  issue(g,0,{kind:'train',type:'grenadier'})
-  run(g,111)
-  const gunner=first(g,0,'grenadier')
-  assert.ok(gunner)
-  Object.assign(gunner,{x:72.5,y:80.5})
-  const main=stage(g,1,'engineer',80.5,80.5)
-  const nearby=stage(g,1,'engineer',81.5,80.5)
-  const distant=stage(g,1,'engineer',82.5,80.5)
-  const aircraft=stage(g,1,'heli',80.5,81.5,'scout')
-  aircraft.disabledUntil=10
-  const ally=stage(g,0,'engineer',80.5,79.5)
-  const order={kind:'attack',ids:[gunner.id]}
-  assert.notEqual(command(g,0,{...order,target:aircraft.id}),true)
-  issue(g,0,{...order,target:main.id})
-  step(g)
-  assert.equal(main.hp,DEFS.engineer.hp-Math.round(52*1.45))
-  assert.ok(nearby.hp>main.hp&&nearby.hp<DEFS.engineer.hp)
-  assert.equal(distant.hp,DEFS.engineer.hp)
-  assert.equal(ally.hp,DEFS.engineer.hp)
-  assert.equal(aircraft.hp,defFor(g,1,'heli').hp)
+  assert.equal(canProduce(g,0,'siegeGun'),true)
+  for(const [owner,type] of [[0,'grenadier'],[0,'sniper'],[1,'sniper'],[0,'sharpshooter'],[1,'blastTank']]){
+    const funds=g.players[owner].money
+    assert.notEqual(command(g,owner,{kind:'train',type}),true)
+    assert.equal(g.players[owner].money,funds)
+  }
 })
 
 test('US squad requires a friendly airfield, reserves five seats and arrives after four seconds',()=>{
@@ -174,7 +160,7 @@ test('French artillery inflicts blast damage on adjacent armour at 16 tiles',()=
   const start=tank.hp,hp=near.hp
   issue(g,0,{kind:'attack',ids:[gun.id],target:tank.id})
   step(g)
-  assert.equal(start-tank.hp,215)
+  assert.equal(start-tank.hp,258)
   assert.ok(near.hp<hp)
 })
 
@@ -202,7 +188,7 @@ test('Iraqi radiation lingers for five seconds, spares aircraft and friendly inf
   assert.equal(air.hp,defFor(g,0,'heli').hp)
   assert.equal(g.radiation.length,0)
 })
-for(const type of ['blastCar','blastTank']){
+for(const type of ['blastCar']){
   test(type+' explodes on contact, hurting both sides but sparing aircraft',()=>{
     const g=fresh()
     const bomb=stage(g,1,type,79.5,80.5)

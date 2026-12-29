@@ -260,3 +260,26 @@ test('fourth player reattaches to the same seat with production queues intact',a
   assert.deepEqual(replacement.game.seats,[0,1,2,3])
   assert.deepEqual(replacement.game.players[0],{})
 })
+
+test('LAN hides both ends of a shot at an undetected submarine in visible water',async t=>{
+  const {host,seat,code,advance}=await fixture(t,{manual:true})
+  await host.configure({seed:5,fleetStart:true})
+  const guest=seat()
+  await guest.join(code)
+  await host.start()
+  await until(()=>host.game&&guest.game,'舰队开局')
+  const carrier=host.game.entities.find(e=>e.type==='carrier')
+  const gun=guest.game.entities.find(e=>e.type==='destroyer')
+  const sub=guest.game.entities.find(e=>e.type==='submarine')
+  // Halt inside visual range of both ships, well beyond sonar range.
+  assert.equal(await host.send({kind:'move',ids:[carrier.id],x:57.5,y:38.5}),true)
+  await advance(19.4)
+  await until(()=>host.game.time>=29&&guest.game.time>=29,'航母未到达')
+  assert.ok(host.game.entities.some(e=>e.id===gun.id))
+  assert.ok(!host.game.entities.some(e=>e.id===sub.id))
+  assert.equal(await guest.send({kind:'forceAttack',ids:[gun.id],target:sub.id}),true)
+  await advance(.2)
+  assert.ok(guest.game.events.some(e=>e.kind==='loss'&&e.source===sub.id))
+  assert.ok(!host.game.events.some(e=>e.type==='submarine'||e.targetType==='submarine'||
+    e.x===sub.x&&e.y===sub.y||e.tx===sub.x&&e.ty===sub.y))
+})

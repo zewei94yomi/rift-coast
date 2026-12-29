@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import {readFileSync,readdirSync} from 'node:fs'
 import assert from 'node:assert/strict'
+import {portrait} from '../public/portraits.js'
 import {DEFS} from '../public/sim.js'
 import {MINIATURES,muzzle} from '../public/sprites.js'
 
@@ -16,7 +17,7 @@ function size(name){
 
 test('all baked poses and cast shadows are inside phone-safe texture bounds',()=>{
   const poses=new Set()
-  assert.equal(sheets.length,18)
+  assert.equal(sheets.length,19)
   for(const name of sheets){
     const [width,height]=size(name.replace('.json','.webp'))
     assert.ok(width<=4096&&height<=4096,name)
@@ -41,7 +42,7 @@ test('every playable type has matching meshes in each livery, including moving a
       const [side,type,color,dir,variant,version]=key.split('/')
       assert.equal(version,'10',key)
       if(['dish','arrayPanel','relay'].includes(type))continue
-      const kind=type.replace(/-field$|-1x1$/,'')
+      const kind=type==='sniper-field'&&side==='soviet'?'mortar':type.replace(/-field$|-1x1$/,'')
       const id=[side,kind,+dir,+variant].join('/')
       const mesh=entries.get(id)||new Map()
       mesh.set(color,[f.x,f.y,f.w,f.h,f.w0,f.h0])
@@ -65,4 +66,24 @@ test('every playable type has matching meshes in each livery, including moving a
       }
     }
   }
+})
+
+test('magnetic tank discharge is anchored on the coil in all directions and liveries',()=>{
+  const frames=JSON.parse(readFileSync(new URL('machines-tesla.json',dir)))
+  assert.equal(Object.keys(frames).length,64)
+  for(const [key,f] of Object.entries(frames)){
+    const [faction,type,,sector]=key.split('/')
+    assert.equal(faction,'soviet')
+    assert.equal(type,'teslaTank')
+    const [kind,x,y,tips]=f.fx[0]
+    assert.equal(kind,'inductor')
+    const tip=muzzle(type,+sector*Math.PI/8,true)
+    assert.ok(tip.x===x&&tip.y===y,key)
+    assert.equal(tips.length,2)
+    for(const [u,v] of [[x,y],...tips]){
+      assert.ok(u>=f.x&&u<f.x+f.w&&v>=f.y&&v<f.y+f.h,key)
+    }
+  }
+  assert.match(portrait('teslaTank','soviet'),/assets\/tesla\.webp/)
+  assert.equal(readFileSync(new URL('tesla.webp',dir)).toString('ascii',8,12),'WEBP')
 })

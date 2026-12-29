@@ -5,7 +5,7 @@ import {DEFS} from '../public/sim.js'
 import {calls,recordings} from '../public/callbook.js'
 import {nextReply} from '../public/comms.js'
 
-test('Unit dispatch covers all 51 roles, keeps action-specific lines and does not repeat at bag boundaries',()=>{
+test('Unit dispatch covers all 49 roles, keeps action-specific lines and does not repeat at bag boundaries',()=>{
   const selected=new Set()
   for(const f of ['allies','soviet'])for(const [type,d] of Object.entries(DEFS)){
     if(d.kind!=='unit'||d.faction&&d.faction!==f)continue
@@ -27,7 +27,7 @@ test('Unit dispatch covers all 51 roles, keeps action-specific lines and does no
       assert.ok(new Set(seen).size>=2)
     }
   }
-  assert.equal(selected.size,51)
+  assert.equal(selected.size,49)
 })
 test('Individual WAV segments that are installed are non-silent, in range, and have their own roles',()=>{
   for(const [key,actions] of Object.entries(recordings)){

@@ -16,7 +16,7 @@ const path=require('node:path')
     const png=await page.evaluate(async()=>{
       const {DEFS}=await import('./sim.js'),{drawIcon}=await import('./sprites.js')
       const canvas=document.createElement('canvas')
-      const W=canvas.width=1440,H=canvas.height=884,c=canvas.getContext('2d')
+      const W=canvas.width=1095,H=canvas.height=1256,c=canvas.getContext('2d')
       const ink='#f7efdc',gold='#f5ca7d',grey='#b0c0ca'
       function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
       function label(t,x,y,size,color=ink,align='left',weight=600){
@@ -24,11 +24,12 @@ const path=require('node:path')
         c.textAlign=align;c.fillStyle=color;c.fillText(t,x,y)
       }
       const units=[
-        ['grenadier','步兵  /  兵营、雷达','曲射榴弹，压制密集的地面部队'],
+        ['tankHunter','载具  /  工厂、雷达','优先击穿坦克，难以对付步兵建筑'],
         ['sharpshooter','步兵  /  兵营、雷达','射程 14 格，擅长狙杀敌方步兵'],
         ['falcon','载具  /  机场','双弹齐射，专攻地面与建筑'],
         ['para','步兵  /  兵营、机场','选中机场，花 70 支援伞降 5 人'],
-        ['blastTank','载具  /  工厂、设计院','接触引爆，半径 4.5 格，伤及友军'],
+        ['teslaTank','载具  /  工厂、雷达','移动放电，电弧跳到附近另一名敌人'],
+        ['saboteur','步兵  /  兵营、雷达','近身爆破，波及附近友军和桥梁'],
         ['blastCar','载具  /  工厂、雷达','高速自爆，半径 3.5 格，可炸桥'],
         ['radTrooper','步兵  /  兵营、雷达','留下 5 秒辐射区，压制地面部队'],
         ['siegeGun','防御  /  雷达','射程 16 格，炮弹溅射地面目标']
@@ -36,12 +37,12 @@ const path=require('node:path')
       rect(0,0,W,H,'#0b1117')
       rect(38,40,6,46,gold)
       label('裂岸行动',64,74,38)
-      label('七国专属装备',268,74,33,grey)
-      label('RIFT COAST    /    07.1',W-38,73,21,gold,'right',700)
+      label('九国专属装备',268,74,33,grey)
+      label('RIFT COAST    /    15.0',W-38,73,21,gold,'right',700)
       for(const [i,[t,req,desc]] of units.entries()){
         const d=DEFS[t],soviet=d.faction==='soviet',faction=d.faction||'allies'
         const accent=soviet?'#ff9674':d.faction?'#7adff4':'#92e0a7'
-        const x=38+i%4*345,y=122+Math.floor(i/4)*372
+        const x=38+i%3*345,y=122+Math.floor(i/3)*372
         rect(x,y,329,353,'#172129')
         const grad=c.createRadialGradient(x+164,y+137,9,x+164,y+137,235)
         grad.addColorStop(0,soviet?'#814236':d.faction?'#255164':'#2f5445')
@@ -62,7 +63,7 @@ const path=require('node:path')
       }
       return canvas.toDataURL().split(',')[1]
     })
-    const dir=path.resolve(__dirname,'../previews/v71')
+    const dir=path.resolve(__dirname,'../previews/v15')
     await mkdir(dir,{recursive:true})
     await writeFile(path.join(dir,'specialists.png'),Buffer.from(png,'base64'))
   }finally{await b?.close();s.closeAllConnections();s.close()}

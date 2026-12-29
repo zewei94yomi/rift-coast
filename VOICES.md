@@ -1,18 +1,16 @@
-# 兵种电台 · 11.0 英文版
+# 兵种电台 · 15.0 英文版
 
-本版为 51 个角色分别设计英文声线。盟军有不同地区的口音，苏军采用带俄语口音的英文。配音由 Sound 生成，共 477 条英文台词。47 个角色已接入 412 条录音。Sound 拦截了部分录音，另外剔除了错读或不清楚的短句。合成的俄语口音强弱、音色和语速在部分角色之间有差异。中文保留在指挥中心通报和剧情简报中。
+本版为 49 个角色分别设计英文声线。盟军有不同地区的口音，苏军采用带俄语口音的英文。配音由 Sound 生成，共 459 条英文台词。45 个角色已接入 394 条录音。Sound 拦截了部分录音，另外剔除了错读或不清楚的短句。合成的俄语口音强弱、音色和语速在部分角色之间有差异。中文保留在指挥中心通报和剧情简报中。
 
-下表显示每项操作已接入的录音数与台词数。每种动作分别随机轮换，避免连续重复。有足够录音时优先播放已配音的短句。没有可用声音时保留英文字幕。工程师的攻击栏对应抢修。点击试听可以听到该兵种的整段成品。
+磁暴坦克沿用了原苏军车组的英文台词。下表显示每项操作已接入的录音数与台词数。每种动作分别随机轮换，避免连续重复。有足够录音时优先播放已配音的短句。没有可用声音时保留英文字幕。工程师的攻击栏对应抢修。点击试听可以听到该兵种的整段成品。
 
 | 阵营 | 兵种 | 选中 | 移动 | 攻击或抢修 | 作业 | 录音 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 盟军 | 工程师 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesengineer.wav) |
-| 盟军 | 掷弹兵 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesgrenadier.wav) |
 | 盟军 | 狙击手 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliessharpshooter.wav) |
 | 盟军 | 伞兵 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliespara.wav) |
 | 盟军 | 玄鹰战机 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesfalcon.wav) |
 | 盟军 | 坦克杀手 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliestankHunter.wav) |
-| 盟军 | 神射手 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliessniper.wav) |
 | 盟军 | 磁轨枪兵 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/alliesheavy.wav) |
 | 盟军 | 特工 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliescommando.wav) |
 | 盟军 | 基地车 | 3 / 3 | 3 / 3 | 3 / 3 | 2 / 3 | [试听](public/assets/calls/alliesmcv.wav) |
@@ -34,7 +32,7 @@
 | 盟军 | 直升机 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesheli.wav) |
 | 苏军 | 工程师 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietengineer.wav) |
 | 苏军 | 自爆兵 | 0 / 3 | 0 / 3 | 0 / 3 | — | 仅英文字幕 |
-| 苏军 | 自爆坦克 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietblastTank.wav) |
+| 苏军 | 磁暴坦克 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietteslaTank.wav) |
 | 苏军 | 自爆车 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietblastCar.wav) |
 | 苏军 | 辐射兵 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietradTrooper.wav) |
 | 苏军 | 迫击炮兵 | 0 / 3 | 0 / 3 | 0 / 3 | — | 仅英文字幕 |

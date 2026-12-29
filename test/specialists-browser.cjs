@@ -81,7 +81,7 @@ async function check(browser,base,touch){
     await press('tab','unit')
     assert.equal(await card('radTrooper').count(),0)
     assert.equal(await card('sharpshooter').count(),0)
-    assert.equal(await card('grenadier').count(),0)
+    for(const t of ['grenadier','mortar','sniper','sharpshooter','teslaTank'])assert.equal(await card(t).count(),0)
     for(const type of ['engineer','para'])await press('produce',type)
     await press('tab','vehicle')
     assert.equal(await card('blastTank').count(),0)

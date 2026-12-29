@@ -13,16 +13,16 @@ const ships=rocket(.415,.98),armor=rocket(.315,.75),interceptor=rocket(.285,.78)
 const common={
   rifle,para:rifle,sharpshooter:marksman,scout:burst,transport:burst,harvester:rifle,mcv:rifle,
   tank:shell(.20,1),tankHunter:shell(.155,1.09),siegeGun:shell(.46,1.53),
-  grenadier:shell(.34,.68),rocket:rocket(.305,.84),destroyer:ships,
+  rocket:rocket(.305,.84),destroyer:ships,
   submarine:profile('torpedo',.43,.54,.94,'sonar','water')
 }
 const west={...common,arty:shell(.4,1.23),aa:armor,flak:armor,cutter:burst,commando:rifle,
   fighter:interceptor,turret:burst,heli:burst,bunker:burst}
 const east={...common,arty:rocket(.46,1.19),assault:shell(.335,1.34),cruiser:shell(.43,1.37),
-  flak:flak(.19,.91),aa:flak(.142,.61),heli:rocket(.28,.83),cutter:shell(.20,.73),sniper:shell(.39,.83)}
+  flak:flak(.19,.91),aa:flak(.142,.61),heli:rocket(.28,.83),cutter:shell(.20,.73),mortar:shell(.39,.83)}
 const air=t=>t==='fighter'||t==='falcon'||t==='heli'
 const navy=new Set(['cutter','transport','submarine','destroyer','carrier','cruiser','shipyard'])
-const armorPlate=new Set(['tank','tankHunter','assault','arty','mcv','aa','scout','blastTank','harvester','turret'])
+const armorPlate=new Set(['tank','tankHunter','assault','arty','mcv','aa','scout','teslaTank','harvester','turret'])
 export function weaponProfile(type,red,targetType){
   if(type==='fighter'&&red)return air(targetType)?burst:null
   if(type==='falcon')return air(targetType)?interceptor:null

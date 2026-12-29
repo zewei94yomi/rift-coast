@@ -1,5 +1,5 @@
 import { campaignMap, LAND_SIZE, cornerPoint, sizeFor, roadsFor, createMap, createOreFields, createOrePillars } from './map.js'
-import { radarOnline, DEFS, visible, spottedBy, strikeFor, BEACON_SIGHT, allied, side, sightFor } from './sim.js'
+import { DEFS, spottedBy, strikeFor, allied } from './sim.js'
 import { teamColors,flagColors } from './livery.js'
 import { bridgeSpans } from './demolition.js'
 
@@ -398,7 +398,7 @@ export class Minimap {
     return {x:limit((sum + diff) / 2), y:limit((sum - diff) / 2)}
   }
 
-  draw(game, player, view, selected, aim=null, explored=null) {
+  draw(game, player, view, selected, aim=null, fog=null) {
     const frame = prepare(this.canvas, this.size)
     if (!frame) return
     const teams=teamColors(game)
@@ -409,34 +409,10 @@ export class Minimap {
       this.back = chart(this.canvas, g, this.texture, false)
     }
     c.drawImage(this.back, 0, 0, w, h)
-    c.save()
-    outline(c, g)
-    c.clip()
-    if(explored&&radarOnline(game,player)){
-      c.globalAlpha=.62
-      c.drawImage(explored,g.cx-g.sx*this.size,g.pad,g.sx*this.size*2,g.sy*this.size*2)
-      c.globalAlpha=1
-    }else{
-      c.fillStyle = '#02162383'
-      c.fillRect(0, 0, w, h)
+    if(fog){
+      fog.update(game)
+      fog.paint(c,g.cx,g.pad,sx,sy)
     }
-    c.beginPath()
-    for (const e of game.entities) {
-      if (!allied(e.owner,player,game) || e.hp <= 0) continue
-      const [x, y] = g.point(e.x, e.y)
-      const sight = sightFor(game,e) * Math.SQRT2
-      c.moveTo(x + sight * sx, y)
-      c.ellipse(x, y, sight * sx, sight * sy, 0, 0, tau)
-    }
-    if(game.beacon?.owner===side(player,game)){
-      const [x,y]=g.point(game.beacon.x,game.beacon.y)
-      const r=BEACON_SIGHT*Math.SQRT2
-      c.moveTo(x+r*sx,y)
-      c.ellipse(x,y,r*sx,r*sy,0,0,tau)
-    }
-    c.clip()
-    c.drawImage(this.back, 0, 0, w, h)
-    c.restore()
 
     const scan = (game.time * .17 % 1) * (h + 16)
     const sweep = c.createLinearGradient(0, scan - 16, 0, scan)
@@ -445,12 +421,6 @@ export class Minimap {
     c.fillStyle = sweep
     c.fillRect(0, scan - 16, w, 16)
     minerals(c, g, game.ores, this.pillars)
-    const bases=this.bases
-    game.factions.forEach((_,enemy)=>{
-      if(allied(enemy,player,game)||game.eliminated?.[enemy])return
-      const home=bases[game.corners?.[enemy]??enemy]
-      if (!visible(game, player, ...home)) marker(c, g.point(...home), teams[enemy], clamp(w * .027, 4, 8), false)
-    })
     for (const e of game.entities) {
       if (e.hp <= 0 || !spottedBy(game,player,e)) continue
       const [x, y] = g.point(e.x, e.y)

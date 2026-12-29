@@ -119,7 +119,7 @@ test('trained engineers fully restore own and allied structures once, with no en
 })
 
 test('warheads, demolition vehicles and naval fire can break bridges',()=>{
-  for(const type of ['blastTank','blastCar','carrier','submarine','super']){
+  for(const type of ['blastCar','carrier','submarine','super']){
     const g=fresh({factions:['soviet','allies']})
     if(type==='super'){
       g.strikes.push({kind:type,owner:0,time:.05,...crossing})

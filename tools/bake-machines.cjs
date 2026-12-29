@@ -22,8 +22,8 @@ async function build(pack){
   // Keep silhouettes separate for faction-specific meshes.
   forEachModelFrame((key,f,type)=>{
     const {x,y,w,h,sx,sy,fx}=f
-    const soldier=['rifle','rocket','sniper','heavy','commando','engineer','sharpshooter','radTrooper','grenadier','saboteur','para'].includes(type)
-    const ratio=pack.endsWith('-fleet') ? 1.46 : soldier ? 1.33 : w>140 ? 1.33 :
+    const soldier=['rifle','rocket','mortar','heavy','commando','engineer','sharpshooter','radTrooper','saboteur','para'].includes(type)
+    const ratio=type==='teslaTank'?1.46:pack.endsWith('-fleet') ? 1.46 : soldier ? 1.33 : w>140 ? 1.33 :
       type.endsWith('Gun')||type==='tank'||type==='arty'||type==='heli' ? 1.3 : 1.1
     const scaling=Math.min(1,ratio*w/f.cv.width)
     const w0=Math.ceil(f.cv.width*scaling),h0=Math.ceil(f.cv.height*scaling)
@@ -80,11 +80,62 @@ async function build(pack){
   console.log(bytes.length+' bytes image, '+data.length+' bytes index')
 }
 
+// One national card, kept outside the original grid so older card addresses
+// remain stable. Render once at build time, including an electrical storm.
+async function inductorCard(){
+  const out=createCanvas(320,320),c=out.getContext('2d')
+  let seed=821
+  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+  const sky=c.createLinearGradient(0,0,0,320)
+  for(const [t,color] of [[0,'#0e1f3d'],[.28,'#526993'],[.46,'#ff7943'],[.51,'#ffdfa8'],[.61,'#452c30'],[1,'#0b121c']])sky.addColorStop(t,color)
+  c.fillStyle=sky;c.fillRect(0,0,320,320)
+  for(let i=0;i<310;i++){
+    const x=random()*380-30,y=random()*230-20
+    c.fillStyle=y>135?'#0e172539':random()<.53?'#fbe9e00d':'#0d0c1727'
+    c.beginPath();c.ellipse(x,y,random()*47+7,random()*9+2,-.26,0,2*Math.PI);c.fill()
+  }
+  for(let i=0;i<12000;i++){
+    c.fillStyle=random()<.5?'#190d144d':'#fff0d029'
+    c.fillRect(random()*320,random()*320,random()*2,random()*1.7)
+  }
+  c.save();c.translate(160,152);c.rotate(-.12)
+  const glow=c.createRadialGradient(0,-113,5,0,-113,173)
+  glow.addColorStop(0,'#d2fdff');glow.addColorStop(.25,'#5ba6fad7');glow.addColorStop(1,'#047fff00')
+  c.fillStyle=glow;c.fillRect(-200,-200,400,400)
+  for(const side of [-1,1]){
+    c.beginPath();c.moveTo(0,-113)
+    for(let j=1;j<28;j++){
+      const x=j*side*7,y=-113+Math.sin(j*.37*side)*16+j*1.2+random()*20
+      c.lineTo(x,y)
+      if(j%7===0){
+        for(let k=1;k<=5;k++)c.lineTo(x+side*(k*10+random()*13),y-12*k)
+        c.moveTo(x,y)
+      }
+    }
+    c.lineJoin='round'
+    for(const [w,color] of [[11,'#1866ff66'],[4,'#65c3ff'],[1.8,'#edffff']]){
+      c.strokeStyle=color;c.lineWidth=w;c.stroke()
+    }
+  }
+  c.shadowColor='#02050b';c.shadowBlur=19;c.shadowOffsetY=9
+  drawIcon(c,'teslaTank',-166,-136,332,303,'#ef5540','soviet',true)
+  c.restore()
+  for(let i=0;i<90;i++){
+    const x=random()*320,y=random()*195+110
+    if(x>67&&x<271&&y<220)continue
+    c.strokeStyle=random()<.5?'#ff682d80':'#ffdc74a9'
+    c.lineWidth=random()*1.7
+    c.beginPath();c.moveTo(x,y);c.lineTo(x+random()*6,y-random()*10);c.stroke()
+  }
+  await sharp(out.toBuffer('image/png')).webp({quality:92,smartSubsample:true,effort:5})
+    .toFile(path.join(assets,'tesla.webp'))
+}
+
 async function comparison(){
   const {defFor}=require('../public/sim.js')
   const g={factions:['allies','soviet']}
   const order=['hq','power','barracks','refinery','factory','radar','lab','superweapon',
-  'airfield','shipyard','depot','wall','turret','bunker','flak','mcv','rifle','rocket','sniper','heavy',
+  'airfield','shipyard','depot','wall','turret','bunker','flak','mcv','rifle','rocket','mortar','heavy',
   'commando','harvester','scout','aa','tank','arty','assault','heli','fighter','cutter','destroyer','cruiser',
   'transport','submarine','carrier']
   const w=218,h=174,pad=32,gap=28,width=pad*2+10*w+gap,height=7*h+154
@@ -108,6 +159,7 @@ async function comparison(){
     label(ox+18,103,side?'苏联':'盟军',hi,24)
     label(ox+5*w-19,102,side?'重甲突击   /   火力覆盖':'机动穿插   /   精确打击','#fbf1e1',19,'right')
     order.forEach((key,i)=>{
+      if(key==='mortar'&&!side)key='sharpshooter'
       const def=defFor(g,side,key),idx=MINIATURES.indexOf(key)+40*side
       const x=ox+(i%5)*w,y=121+Math.floor(i/5)*h
       const bg=c.createRadialGradient(x+w/2,y+h*.5,4,x+w*.5,y+h*.35,127)
@@ -121,7 +173,8 @@ async function comparison(){
       c.beginPath()
       c.ellipse(4,sh*.37,sw*.31,sh*.078,0,0,Math.PI*2)
       c.fillStyle='#00000033';c.fill()
-      c.drawImage(atlas,(idx%8)*224,Math.floor(idx/8)*160,224,160,-sw/2,-sh/2,sw,sh)
+      if(key==='sharpshooter')drawIcon(c,key,-sw/2,-sh/2,sw,sh,'#28c8db','allies',true)
+      else c.drawImage(atlas,(idx%8)*224,Math.floor(idx/8)*160,224,160,-sw/2,-sh/2,sw,sh)
       c.restore()
       label(x+w/2,y+155,def.name,'#f0ebdc',19,'center')
     })
@@ -241,7 +294,7 @@ async function icons(){
 }
 async function main(){
   const packs=['','-team','-mirror','-team-allies','-mirror-allies','-violet','-violet-allies'].flatMap(s=>[s,s+'-extra'])
-  packs.push('-fleet','-team-fleet','-mirror-fleet','-violet-fleet')
+  packs.push('-tesla','-fleet','-team-fleet','-mirror-fleet','-violet-fleet')
   const selected=process.argv[2]
   if(selected==='--sheet')return comparison()
   if(selected==='--ships')return navalSheet()
@@ -250,13 +303,14 @@ async function main(){
     return
   }
   if(selected&&!['--field','--fleet'].includes(selected))assert(packs.some(s=>'machines'+s===selected),'Unknown atlas name')
-  await icons()
+  if(selected!=='machines-tesla')await icons()
   for(const group of packs){
     if(selected==='--field' && group.endsWith('-fleet'))continue
     if(selected==='--fleet' && !group.endsWith('-fleet'))continue
     if(selected?.startsWith('machines') && 'machines'+group!==selected)continue
     console.log('machines'+group)
     await build(group)
+    if(group==='-tesla')await inductorCard()
   }
   if(selected==='--fleet')await navalSheet()
 }

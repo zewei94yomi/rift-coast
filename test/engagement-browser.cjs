@@ -68,7 +68,18 @@ async function check(browser,base){
             owner:a.owner,source:a.id,kill:kill?z:null})
         }
         const target=unit(scene==='building'?'factory':'tank',1,125,-10)
-        if(scene==='armor'){
+        if(scene==='coil'){
+          target.owner=0
+          const coil=unit('teslaTank',1,-142,12,-.78)
+          const scout=unit('scout',0,179,41)
+          unit('rocket',0,229,25)
+          unit('tank',1,-235,50,-.78)
+          unit('rifle',1,-203,-62)
+          shoot(.2,coil,target)
+          shoot(.2,coil,scout)
+          Object.assign(events.at(-1),{x:target.x,y:target.y,jump:1,jumpFrom:'tank'})
+          shoot(.84,target,coil)
+        }else if(scene==='armor'){
           const a=unit('tank',0,-155,16),b=unit('tank',0,-191,-61),d=unit('tankHunter',0,-96,95)
           const enemy=unit('assault',1,233,76)
           shoot(.21,a,target);shoot(.51,target,b);shoot(.87,b,target)
@@ -138,7 +149,7 @@ async function check(browser,base){
         return [performance.now()-start,w.effects.length]
       }
     })
-    for(const [scene,times] of Object.entries({armor:[.28,1.17,2.20,2.53,3.8],missiles:[.475,.94,2.5],air:[.8,1.17,2.19,2.56],building:[1.87,2.19,2.74,4.2]})){
+    for(const [scene,times] of Object.entries({coil:[.28,.38,1.23],armor:[.28,1.17,2.20,2.53,3.8],missiles:[.475,.94,2.5],air:[.8,1.17,2.19,2.56],building:[1.87,2.19,2.74,4.2]})){
       await p.evaluate(name=>window.setup(name),scene)
       let prev=0
       for(const time of times){
@@ -151,6 +162,7 @@ async function check(browser,base){
       }
       const tape=await p.evaluate(()=>window.tape)
       assert.ok(tape.length>1,scene+' did not trigger combat audio')
+      if(scene==='coil')assert.equal(tape.filter(e=>e.name==='tesla').length,1)
       if(scene==='building'){
         const at=name=>tape.find(e=>e.name===name)?.t
         assert.ok(Math.abs(at('building')-1.77)<.06)

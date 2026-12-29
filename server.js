@@ -8,6 +8,7 @@ import { stat, realpath } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Survey, observedEvent } from './public/vision.js';
 import { createGame, step, command, visible, allied, side, spottedBy } from './public/sim.js';
 import { RULES_VERSION } from './public/version.js';
 import { BATTLEFIELDS, maxPlayers, supportsFleet } from './public/map.js';
@@ -366,6 +367,7 @@ function start(room,seed=room.seed) {
   Object.assign(room,draft);
   room.fleetStart = options.fleetStart;
   room.game = game;
+  room.exploration = new Map();
   room.pings = [];
   room.round++;
   announce(room);
@@ -387,20 +389,23 @@ function teamView(room, owner) {
   // four opposing armies don't each scan every enemy for every contact.
   const sensors = {...g,entities:g.entities.filter(friendly)};
   const inSight = obj => friendly(obj) || visible(sensors,owner,obj.x,obj.y);
+  const team = side(owner,g);
+  if (!room.exploration.has(team)) room.exploration.set(team,new Survey(g.size));
+  room.exploration.get(team).reveal(sensors,owner);
+  const entities=g.entities.filter(e=>spottedBy(sensors,owner,e));
   return {
-    entities:g.entities.filter(e=>spottedBy(sensors,owner,e)),
+    entities,
     flights:g.flights.filter(inSight),
     // Exposure timers and source IDs stay server-side. Terrain landmarks
     // themselves contain only public durability values used in pathfinding.
     radiation:g.radiation.filter(inSight).map(({x,y,owner,radius,until})=>({x,y,owner,radius,until})),
-    events:g.events.filter(e=>['capture','barrage','drop','super'].includes(e.kind) || inSight(e) ||
-      (e.tx!=null && visible(sensors,owner,e.tx,e.ty))),
+    events:g.events.map(e=>observedEvent(sensors,owner,e,entities)).filter(Boolean),
     pings:room.pings.filter(p=>g.time-p.time<6-1e-9 && friendly(p)),
   };
 }
 
 const retrying = new WeakSet();
-function snapshot(room, index, views=new Map()) {
+function snapshot(room, index, views=new Map(), restoring=false) {
   const g = room.game;
   if (!g) return;
   const res = room.players[index]?.stream;
@@ -412,7 +417,7 @@ function snapshot(room, index, views=new Map()) {
       retrying.add(res);
       res.once('drain',()=>{
         retrying.delete(res);
-        if (room.game===g && g.winner==null && room.players[index]?.stream===res) snapshot(room,index);
+        if (room.game===g && g.winner==null && room.players[index]?.stream===res) snapshot(room,index,new Map(),restoring);
       });
     }
     return;
@@ -431,7 +436,9 @@ function snapshot(room, index, views=new Map()) {
   const flights = view.flights.map(({target,ground,carrier,...flight})=>
     flight.owner===owner ? {...flight,carrier} : flight);
   const events = view.events.filter(e=>e.kind!=='deposit' || e.owner===owner);
-  res.write(line({game:{...g, players, entities, events, flights, radiation:view.radiation, pings:view.pings}}));
+  // Join a running match with the survey, never a list of old contacts.
+  const exploration=restoring?Buffer.from(room.exploration.get(team).known.buffer).toString('base64'):undefined;
+  res.write(line({game:{...g, players, entities, events, exploration, flights, radiation:view.radiation, pings:view.pings}}));
 }
 
 function broadcast(room) {
@@ -454,7 +461,7 @@ function attach(room, player, res) {
     announce(room);
   });
   announce(room);
-  snapshot(room, room.players.indexOf(player));
+  snapshot(room, room.players.indexOf(player),new Map(),true);
 }
 
 export function createLanServer({ reconnectMs = 45_000 } = {}) {

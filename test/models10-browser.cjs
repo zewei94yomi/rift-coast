@@ -33,7 +33,7 @@ async function run(){
       const colors=teamColors({mode:'custom',factions})
       s.prepareModels(colors,factions)
       const cv=document.createElement('canvas')
-      cv.width=1536;cv.height=390
+      cv.width=1536;cv.height=533
       const c=cv.getContext('2d',{willReadFrequently:true})
       const draw=(type,i,x,y,scale=1,props={})=>{
         c.save()
@@ -67,6 +67,14 @@ async function run(){
         let hash=0
         for(let j=0;j<data.length;j+=4)hash=(Math.imul(hash,31)+(data[j]<<16)+(data[j+1]<<8)+data[j+2])|0
         samples.push(hash)
+      }
+      const card=new Image()
+      card.src='assets/tesla.webp'
+      await card.decode()
+      c.drawImage(card,21,392,134,134)
+      for(let i=1;i<9;i++){
+        if(factions[i]!=='soviet')continue
+        draw('teslaTank',i,88+170*i,490,1.75,{angle:i*Math.PI/4})
       }
       const before=s.repainted.size
       draw('tank',8,-500,-300,1,{angle:0,turretAngle:0})

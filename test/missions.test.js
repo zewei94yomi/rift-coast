@@ -3,10 +3,10 @@ import {watches,outposts,assignments,routeBrief,closingWire} from '../public/las
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {crossroads} from '../public/crossroads.js'
-import {selectRoute,createMission,missionPlans,updateMission} from '../public/missions.js'
+import {operationBrief,callReserves,selectRoute,createMission,missionPlans,updateMission} from '../public/missions.js'
 import {BATTLEFIELDS,campaignMap,createMap,sizeFor,createOreFields,blocksGround} from '../public/map.js'
 import {bridgeSpans,terrainTarget} from '../public/demolition.js'
-import {command,DEFS,spawn,step,occupiedSeats} from '../public/sim.js'
+import {canProduce,command,DEFS,spawn,step,occupiedSeats} from '../public/sim.js'
 
 function advance(g,seconds){
   for(let n=0;n<Math.round(seconds*20)&&g.winner===null;n++){
@@ -55,8 +55,9 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
     assert.deepEqual(g.countries,[missionPlans[id].country,'germany'])
     assert.ok(g.players.every(p=>p.power>=p.used))
     if(difficulty!=='easy'){
-      for(let i=0;i<4;i++)for(const type of ['rocket',id==='britain'?'aa':'tank']){
-        assert.equal(command(g,0,{kind:'train',type}),true)
+      for(const type of ['tank','aa','rocket','rocket','scout']) {
+        if(m.supply.allowed.includes(type)&&canProduce(g,0,type)===true)
+          assert.equal(command(g,0,{kind:'train',type}),true)
       }
     }
     const messages=new Set(),seen=new Set()
@@ -77,6 +78,18 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
       }
       const fresh=!seen.has(m.stage)
       if(fresh)seen.add(m.stage)
+      if(difficulty!=='easy'&&!m.usedAid){
+        if(id==='ardennes'&&m.lastWatch&&g.entities.some(e=>e.id===m.depot&&e.hp<DEFS[e.type].hp*.45))callReserves(g)
+        if(id==='britain'&&m.lastWatch||id==='minsk'&&g.time>28||id==='alamein'&&m.triggered.flank||id==='rhine'&&m.operation||
+           id==='moscow'&&g.time>45||id==='berlin'&&m.stage===5||id==='normandy'&&m.stage===5||
+           id==='dunkirk'&&m.stage===1){
+          assert.equal(callReserves(g),true)
+          if(id==='dunkirk'){
+            command(g,0,{kind:'drop',x:18,y:140})
+            send(g,army(g).filter(e=>e.type!=='scout'),{x:31,y:132})
+          }
+        }
+      }
       if(m.lastWatch){
         if((fresh||g.time>=next)&&m.lastWatch.task){
           operateWatch(g,command,DEFS)
@@ -87,6 +100,15 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
         if(id==='rhine'&&g.landmarks?.[m.bridgeKey]!==undefined){
           const worker=g.entities.find(e=>e.type==='engineer'&&e.owner===0)
           if(worker&&worker.order!=='engineer')command(g,0,{kind:'engineer',ids:[worker.id],...m.span})
+        }
+        const supplyPush=['alamein','rhine','minsk','moscow','berlin','normandy','dunkirk'].includes(id)
+        if((difficulty!=='easy'&&supplyPush)||(id==='kursk'&&difficulty==='hard')){
+          const player=g.players[0]
+          if(!m.supply.restricted&&!player.unitQueue.length&&id!=='moscow')command(g,0,{kind:'train',type:'rocket'})
+          if(player.charge>=60&&army(g).length<22&&id!=='berlin'&&id!=='moscow'&&!(id==='normandy'&&m.stage<3)){
+            const near=army(g).sort((a,b)=>Math.hypot(a.x-m.marker.x,a.y-m.marker.y)-Math.hypot(b.x-m.marker.x,b.y-m.marker.y))[0]
+            command(g,0,{kind:'drop',x:near.x,y:near.y})
+          }
         }
         if(m.operation){
           if(id==='britain'){
@@ -105,6 +127,10 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
           }
           if(id==='stalingrad'&&fresh&&route===1)command(g,0,{kind:'drop',x:105,y:91})
           orderBranch(g,m)
+        }
+        else if(id==='minsk'&&m.stage===1){
+          const trucks=g.entities.filter(e=>m.cars.includes(e.id)).sort((a,b)=>a.x-b.x)
+          if(!trucks.length||command(g,0,{kind:'attack',ids:army(g).map(e=>e.id),target:trucks[0].id})!==true)send(g,army(g),m.exit)
         }
         else if(id==='rhine'&&m.stage===1)send(g,army(g),{x:66,y:88})
         else if(id==='britain'){
@@ -161,6 +187,7 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
           send(g,escort.length?escort:army(g),{x:30,y:126})
         }
         else if(id==='moscow'&&m.stage===1){
+          if(difficulty!=='easy'&&g.players[0].charge>=60)command(g,0,{kind:'drop',x:21,y:149})
           const hq=g.entities.find(e=>e.id===m.hq)
           if(hq.hp<2950&&!hq.repairing)command(g,0,{kind:'repair',ids:[hq.id]})
           send(g,army(g),{x:20,y:148})
@@ -193,7 +220,7 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
     if(watchRoute)assert.ok(m.lost>=2)
     assert.equal(m.lastWatch.leg,2,outcome)
     assert.deepEqual(m.lastWatch.orders,assignments(id,watchRoute))
-    assert.ok(m.lastWatch.raids>=2&&m.watchEnding)
+    assert.ok(m.lastWatch.raids+Number(!!m.lastWatch.prevented)>=2&&m.watchEnding)
     assert.ok(seen.size>=6&&messages.size>=8)
     const result={...m}
     updateMission(g)
@@ -453,4 +480,63 @@ test('lost contact advances to the convoy, which moves without repeated escort o
   assert.equal(trucks.length,2)
   assert.ok(trucks.every(t=>t.order==='move'))
   assert.equal(g.winner,null)
+})
+
+test('field columns have limited funds, no ore economy and no resale exploit',()=>{
+  for(const id of Object.keys(missionPlans)){
+    const g=createMission(id),s=g.mission.supply,p=g.players[0]
+    assert.equal(p.money,1300)
+    assert.ok(!g.entities.some(e=>e.owner===0&&['refinery','harvester'].includes(e.type)))
+    assert.match(canProduce(g,0,'harvester'),/采矿/)
+    assert.match(canProduce(g,0,'refinery'),/采矿/)
+    if(!s.allowed.includes('tank'))assert.match(canProduce(g,0,'tank'),/首令/)
+    const base=g.entities.find(e=>!e.owner&&e.type==='factory')
+    assert.equal(command(g,0,{kind:'sell',ids:[base.id]}),true)
+    assert.equal(p.money,1300)
+    assert.deepEqual(structuredClone(s),s)
+  }
+})
+
+test('both dispatches grant field supplies once and unlock production',()=>{
+  const g=signalFromTheMole(),s=g.mission.supply
+  assert.equal(s.paid,2)
+  assert.equal(s.restricted,false)
+  assert.equal(canProduce(g,0,'tank'),true)
+  assert.equal(g.players[0].stats.income,s.advance*2)
+  assert.equal(selectRoute(g,0),true)
+  assert.equal(selectRoute(g,1),false)
+  assert.equal(s.paid,2)
+})
+
+test('chapter reserve is single-use, does not burn an empty repair and fields national units',()=>{
+  const g=createMission('kursk')
+  assert.notEqual(callReserves(g),true)
+  const t=g.entities.find(e=>g.mission.depots.includes(e.id)),hp=t.hp
+  t.hp--
+  assert.equal(callReserves(g),true)
+  assert.equal(t.hp,hp)
+  assert.notEqual(callReserves(g),true)
+  const winter=createMission('moscow')
+  assert.equal(callReserves(winter),true)
+  assert.equal(winter.entities.filter(e=>!e.owner&&e.type==='teslaTank').length,1)
+})
+
+test('each second dispatch names its own dilemma and has a concrete raid condition',()=>{
+  const briefs=Object.keys(missionPlans).map(operationBrief)
+  for(const key of ['title','rescue','raid'])assert.equal(new Set(briefs.map(b=>b[key])).size,16)
+  assert.deepEqual(new Set(briefs.map(b=>b.kind)),new Set(['power','race','cache','cut']))
+  for(const b of briefs)assert.doesNotMatch(b.effect,/undefined/)
+})
+test('cutting the canal post stops the call for reinforcements, leaving the second post active',()=>{
+  const g=signalFromTheMole(),m=g.mission
+  selectRoute(g,1)
+  const o=m.lastWatch.task
+  assert.equal(o.plan,'cut')
+  g.entities.find(e=>e.id===o.posts[0]).hp=0
+  updateMission(g)
+  assert.equal(o.silenced,true)
+  g.time=o.next+1
+  updateMission(g)
+  assert.equal(o.wave,0)
+  assert.equal(m.lastWatch.task,o)
 })

@@ -59,7 +59,7 @@ async function check(browser,url,width,height,touch=true){
     await selector(1,'faction').selectOption('allies')
     await p.waitForFunction(()=>document.querySelector('[data-seat="1"][data-slot=country]').options.length===6)
     assert.equal(await selector(1,'country').inputValue(),'random')
-    await country(1,'france','巨炮 · 掷弹兵')
+    await country(1,'france','巨炮')
     assert.equal(await selector(0,'country').inputValue(),'germany')
     await country(0,'random','开局揭晓')
     await country(2,'germany','坦克杀手')

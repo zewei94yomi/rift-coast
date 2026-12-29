@@ -29,7 +29,8 @@ function planAudio(e,push){
     cue(e.profile.launch)
     cue(e.water&&!d?.infantry?'water':e.profile.hit,e.flight,e.end)
   }else if(e.kind==='shot'){
-    cue(e.flame?'flame':e.discharge||e.type==='radTrooper'?'arc':'laser')
+    if(e.jump)return
+    cue(e.type==='teslaTank'?'tesla':e.flame?'flame':e.discharge||e.type==='radTrooper'?'arc':'laser')
   }else if(e.kind==='sortie')cue('flyby')
   else if(e.kind==='barrage')cue(e.water?'water':'blast')
   else if(e.kind==='detonation')cue('blast')

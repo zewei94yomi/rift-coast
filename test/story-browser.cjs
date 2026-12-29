@@ -61,6 +61,11 @@ async function play(browser,url,width,height,side,id){
     await movieButton('#skipCinema')
     await p.waitForFunction(()=>window.gaming()?.g.time>.45)
     assert.equal(await p.evaluate(()=>window.gaming().g.mission.id),id)
+    assert.ok(await p.evaluate(()=>{
+      const b=window.gaming(),g=b.g
+      return !b.catalogues.vehicle.includes('harvester')&&!b.catalogues.build.includes('refinery')&&
+        g.players[0].money===g.mission.supply.opening
+    }))
     assert.equal(await p.evaluate(()=>window.gaming().g.superWeapons),false)
     assert.equal(await p.evaluate(()=>window.gaming().g.mission.difficulty),'easy')
     await shot('fight')
@@ -75,7 +80,18 @@ async function play(browser,url,width,height,side,id){
     await press('wires')
     await shot('orders')
     assert.ok(await p.locator('.comm-log').innerText())
+    assert.match(await p.locator('.supply-status').innerText(),/无采矿/)
     if(side==='west'){
+      if(id==='arnhem'){
+        // A medical call on a healthy squad is deliberately free.
+        await press('storyAid')
+        assert.ok(!await p.evaluate(()=>window.gaming().g.mission.usedAid))
+        await p.evaluate(()=>{
+          const g=window.gaming().g
+          g.entities.find(e=>e.id===g.mission.garrison[0]).hp--
+        })
+        await press('wires')
+      }
       await press('storyAid')
       await p.waitForFunction(()=>window.gaming().g.mission.usedAid)
       await press('wires')

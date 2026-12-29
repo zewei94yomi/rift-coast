@@ -173,3 +173,7 @@ Original historical-scene illustration for a WWII strategy game's cinematic prol
 - [战斗混音器](public/combat-sound.js)在本机合成 19 种音效。[音画时序](public/engagement.js)随播放速度切换，保留单独的发射与命中位置。战役配乐和角色录音沿用已有资源。
 - 游戏内 13 张场景与头像图集使用 WebP 格式，保留原始尺寸。对应的 PNG 源图在 [12.0 的素材目录](https://github.com/zewei94yomi/rift-coast/tree/e746e90/public/assets)。
 - [16 秒演示](previews/v13/combat.mp4)使用引擎的测试场景和战斗音效，以每秒 30 帧输出。测试场景安排了射击顺序和致命命中，用于逐帧检查效果。视频只用于展示，网页游戏不会下载。
+
+## 15.0 磁暴坦克和九国装备
+
+磁暴坦克的线圈、履带与底盘由 `public/sprites.js` 的原创几何模型生成。`tools/bake-machines.cjs` 导出四种基础涂装和十六个朝向的图集 `machines-tesla.webp` 及生产肖像 `tesla.webp`。放电和分叉由 Canvas 绘制，电击音效由 `public/combat-sound.js` 合成。电台沿用苏军车组已有的英文录音。九国装备图鉴可用 `tools/specialists.cjs` 从游戏模型导出。

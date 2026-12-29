@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createLanServer } from '../server.js';
 import { LanClient } from '../public/net.js';
+import { Survey } from '../public/vision.js';
 
 async function until(check, detail, timeout = 4000) {
   const end = Date.now() + timeout;
@@ -141,6 +142,13 @@ test('page reload resumes a seat, disconnected player forfeits after grace perio
   await until(() => !guest.info && refreshed.game, '未恢复页面会话');
   assert.equal(refreshed.game.seed, host.game.seed);
   assert.equal(refreshed.info.player, 1);
+  const chart=new Survey(refreshed.game.size);
+  chart.restore(refreshed.frames[0].exploration);
+  const expected=new Survey(guest.frames[0].size);
+  expected.reveal(guest.frames[0],1);
+  assert.ok(expected.known.some(Boolean));
+  assert.ok(expected.known.every((word,i)=>(word & ~chart.known[i])===0),'missing explored team terrain');
+  assert.equal(host.frames[0].exploration,undefined,'normal frames must not transmit repeated survey bytes');
   refreshed.stream.abort();
   await until(() => host.game.winner === 0, '断线超时未结算');
   await until(() => !refreshed.info, '过期会话不应重连');

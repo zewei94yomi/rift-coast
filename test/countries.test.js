@@ -43,7 +43,7 @@ test('random rolls every commander once within their own faction, leaving lobby 
 
 // Ordinary starting credits, no instant technology and no staged units. Keep
 // the human HQ alive to observe each AI's national technology after opening.
-for(const [id,{special,troop=special}] of Object.entries(COUNTRIES))for(const seed of [5,11]){
+for(const [id,{special}] of Object.entries(COUNTRIES))for(const seed of [5,11]){
   test(id+' AI fields its own specialty on '+(seed===5?'a naval map':'a land map'),()=>{
     const g=createGame({seed,ai:'normal',countries:['usa',id]})
     g.entities.find(e=>e.type==='hq'&&!e.owner).hp=1e8
@@ -55,15 +55,13 @@ for(const [id,{special,troop=special}] of Object.entries(COUNTRIES))for(const se
       if(g.strikes.some(s=>s.owner===1&&s.kind==='paradrop'))airborne=true
       for(const e of g.entities){
         if(e.owner!==1)continue
-        if(DEFS[e.type].country)assert.ok(e.type===special||e.type===troop)
+        if(DEFS[e.type].country)assert.ok(e.type===special)
         built.add(e.type)
       }
-      if(built.has(special)&&built.has(troop)&&(id!=='usa'||airborne))break
+      if(built.has(special)&&(id!=='usa'||airborne))break
     }
     assert.ok(built.has(special))
-    assert.ok(built.has(troop))
-    assert.equal(DEFS[troop].kind,'unit')
-    if(id==='france')assert.ok(built.has('siegeGun')&&built.has('grenadier'))
+    assert.equal(DEFS[special].kind,id==='france'?'building':'unit')
     assert.equal(airborne,id==='usa')
     assert.ok(g.players[1].stats.trained>1)
     assert.ok(built.has('factory')&&built.has('radar'))
@@ -71,7 +69,7 @@ for(const [id,{special,troop=special}] of Object.entries(COUNTRIES))for(const se
   })
 }
 
-for(const [id,event] of [['germany','shot'],['cuba','detonation']]){
+for(const [id,event] of [['germany','shot'],['cuba','detonation'],['ussr','shot'],['uk','shot'],['korea','shot'],['iraq','shot'],['libya','detonation']]){
   for(const seed of [5,11])test(id+' AI sends its specialist into combat on battlefield '+seed,()=>{
     const g=createGame({seed,ai:'normal',countries:['usa',id]})
     for(const e of g.entities)if(!e.owner&&DEFS[e.type].kind==='building')e.hp=1e8
