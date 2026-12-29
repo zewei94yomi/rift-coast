@@ -8,8 +8,8 @@
  border:4px ridge #62696a;box-shadow:inset 0 0 0 2px #111,0 20px 48px #000b
 }
 #dialog[data-screen=story]{position:relative;height:min(780px,calc(100% - var(--top) - var(--bottom) - 26px));display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:var(--gap);overflow:hidden}
-#dialog[data-front=west]{--scene:url(assets/story/west.png)}
-#dialog[data-front=east]{--scene:url(assets/story/east.png)}
+#dialog[data-front=west]{--scene:url(assets/story/west.webp)}
+#dialog[data-front=east]{--scene:url(assets/story/east.webp)}
 #dialog:is([data-screen=story],[data-screen=debrief]) header{padding:0 0 var(--gap);margin:0}
 #dialog[data-screen=story] header h2:after{content:'  /  1939 — 1945';font:600 .63em var(--mono);color:#9cacae;letter-spacing:.07em}
 #dialog .route-switch{display:flex;gap:6px;align-items:stretch}

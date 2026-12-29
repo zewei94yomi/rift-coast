@@ -433,14 +433,18 @@ export function step(g, dt=.05) {
   for (const e of g.entities) if (living(e)) act(g,e,dt)
   if(s.hold.size)g.entities=g.entities.filter(e=>!s.hold.has(e.id))
   // Resolve simultaneous shots together so the first seat has no firing advantage.
-  for (const shot of s.hits) impact(g,shot)
+  for (const shot of s.hits) {
+    s.cause=shot.eventId
+    impact(g,shot)
+  }
+  s.cause=undefined
   s.hits.length=0
   if(g.flights.length)flyWings(g,s,dt)
   resolveSupport(g,s)
   if(g.radiation.length)tickRadiation(g)
   if(s.alarms.size)rallyDefenders(g,s)
   // Combine simultaneous impacts and report actual HP removed, excluding overkill.
-  for(const [target,value] of s.losses)emit(g,'loss',{...target,value})
+  for(const [target,{value,cause}] of s.losses)emit(g,'loss',{...target,value},undefined,cause)
   s.losses.clear()
   // Award field repairs only after simultaneous shots and bombardments resolve.
   for (const e of s.kills) if (living(e)) creditKill(g,e)
@@ -670,7 +674,7 @@ export function updateBase(g) {
   }
 }
 
-function emit(g, kind, e, target) {
+function emit(g, kind, e, target, cause) {
   const {type, owner, x, y} = e
   const event = {id: runtime.get(g).event++, kind, type, owner, time: g.time, x, y}
   if (kind==='shot' || kind==='link' || kind==='veteran' || kind==='unloaded') event.source=e.id
@@ -685,7 +689,15 @@ function emit(g, kind, e, target) {
     event.ty = target.y
     event.targetType = target.type
   }
+  // Clients can keep the visible target until the lethal round arrives.
+  // Only refer to an event number. This adds no extra target coordinates.
+  if(cause!=null)event.cause=cause
+  if(kind==='explosion'||kind==='intercept'||kind==='bomb'){
+    event.angle=e.angle
+    if(kind==='explosion')event.turretAngle=e.turretAngle
+  }
   g.events.push(event)
+  return event.id
 }
 
 export function canProduce(g, owner, type) {
@@ -995,14 +1007,15 @@ function flyWings(g,s,dt){
       a.turretAngle=Math.atan2(f.y-a.y,f.x-a.x)
       weapon.cooldown=d.interval/(d.burst||1)
       f.hp-=d.damage*rankFactor(a)*(d.vsAir||1)
-      emit(g,'shot',a,f)
-      if(f.hp<=0){emit(g,'intercept',f);break}
+      const shotId=emit(g,'shot',a,f)
+      if(f.hp<=0){emit(g,'intercept',f,undefined,shotId);break}
     }
     if(f.hp<=0||range>1.05)continue
     if(f.returning){f.hp=0;continue}
     const shot={e:base,target:enemy,x:enemy.x,y:enemy.y}
+    s.cause=emit(g,'bomb',{...enemy,owner:f.owner,type:'carrier',angle:f.angle})
     impact(g,shot)
-    emit(g,'bomb',{...enemy,owner:f.owner,type:'carrier'})
+    s.cause=undefined
     f.returning=true
   }
   g.flights=g.flights.filter(f=>f.hp>0)
@@ -1490,7 +1503,7 @@ function damage(g,owner,target,amount,source) {
   const loss=Math.min(target.hp,Math.round(amount/rankFactor(target)))
   if(loss<=0)return
   const s=runtime.get(g)
-  s.losses.set(target,(s.losses.get(target)||0)+loss)
+  s.losses.set(target,{value:(s.losses.get(target)?.value||0)+loss,cause:s.cause})
   // Combine volleys against the same building before dispatching help.
   if (!friendly && source && building(target)) {
     if (!s.alarms.has(target)) s.alarms.set(target,new Set())
@@ -1513,7 +1526,7 @@ function damage(g,owner,target,amount,source) {
   }
   if (!friendly) g.players[owner].stats.destroyed++
   g.players[target.owner].stats.lost++
-  emit(g,'explosion',target)
+  emit(g,'explosion',target,undefined,s.cause)
   s.deaths=true
   if (!friendly && source && !building(source) && target.type!=='wall') s.kills.push(source)
 }
@@ -1673,9 +1686,9 @@ function attack(g,e,o,target,dt) {
   if(d.suicide)return detonate(g,e)
   if(d.wing)return launchWing(g,runtime.get(g),e,target)
   if(d.torpedoes)e.revealedUntil=g.time+2.8
-  emit(g,'shot',e,target)
+  const eventId=emit(g,'shot',e,target)
   emit(g,'hit',{x:target.x,y:target.y,owner:e.owner,type:e.type})
-  runtime.get(g).hits.push({e,target,x:target.x,y:target.y,multiplier})
+  runtime.get(g).hits.push({e,target,eventId,x:target.x,y:target.y,multiplier})
 }
 
 function impact(g,shot) {

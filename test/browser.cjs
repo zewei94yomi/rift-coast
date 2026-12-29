@@ -42,7 +42,7 @@ async function verifySupport(page,touch,press,at) {
   const placement=page.locator('#placement')
   const energy=async()=>Number(await page.locator('#energy').textContent())
   const cost=touch?60:80
-  await page.waitForFunction(()=>document.querySelector('#beacon small').textContent==='我方')
+  await page.waitForFunction(()=>document.querySelector('#beacon small').textContent==='加速')
   await page.waitForFunction(n=>Number(document.querySelector('#energy').textContent)>=n,cost)
   if(touch){
     await press('support','drop')

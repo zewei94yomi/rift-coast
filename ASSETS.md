@@ -4,7 +4,7 @@
 
 ## 主菜单
 
-使用内置 image_gen 工具生成原创背景 [public/assets/coast.png](public/assets/coast.png)。中文标题、英文副标题、菜单按钮和余烬效果由网页排版绘制。下列为完整生成提示。
+使用内置 image_gen 工具生成原创背景 [public/assets/coast.webp](public/assets/coast.webp)。中文标题、英文副标题、菜单按钮和余烬效果由网页排版绘制。下列为完整生成提示。
 
 > Use case: stylized-concept. Create an original widescreen 16:9 cinematic RTS game main-menu KEY ART, 2048x1152. NO letters, no UI, no typography or words or title or watermark. A beautifully crafted, epic, textured digital gouache painting of an alternate cold war armored assault on an island port, a premium illustrated strategy game cover. Strong graphic shapes, angular painterly brushwork, precise draftsmanship, rich detail with retro printed poster grain. The star is one enormous modernized industrial dark gunmetal and olive-grey tracked battle tank on the RIGHT, seen close, dramatic low front three-quarter view with broad tread and armored skirt, massive angular turret with a bold vermilion diagonal painted stripe, antennas and optics, chunky barrel in perspective pointing towards upper LEFT but confined to right 2/3. Tank hull dominates center-right and lower right, rolling towards viewer through flying grit. A small trio of original jet fighters climbing through the upper sky with long thin white contrails. A large bold fluttering tattered scarlet red military pennant on an antenna behind tank on right. A couple of tiny dark soldiers in helmets for scale. Distant hazy silhouettes of soaring harbor cranes, battleship, watchtowers, smoky mountains in backlight on the shore, orange impact spray, flying sparks and billowing towering dark storm smoke. Restrained deep slate teal blue, charcoal black and off-white clouds, sliced through by strong warm golden orange sunset light outlining tank and illuminating the atmospheric pale yellow horizon on right, intense vermilion red accents. High contrast. Carefully art-directed composition for overlaid menu: keep the entire LEFT THIRD a quiet atmospheric deep dark blue-black smoky negative space with no main objects for interface placement later, fades into the illustration on the right. Sky and ground go to edges, no borders. No lettering, no real-world insignia or emblems or recognizable flags, no logos.
 
@@ -26,7 +26,7 @@
 
 [战场电台](public/lines.js)保留了 Sound 制作的[指挥中心通报](public/assets/audio/ops.wav)，为 24 kHz 单声道。旧版前线队长的通用中文应答已经停止使用。部署、柴油引擎、重炮、无线电与火箭音效来自 Sound，飞机掠过声通过程序合成。完整配套原始音频仅保留在制作工作区。
 
-[生产和电台插图](public/assets/portraits.png)使用内置 image_gen 工具生成。原始提示如下。
+[生产和电台插图](public/assets/portraits.webp)使用内置 image_gen 工具生成。原始提示如下。
 
 > An original fully painted military RTS video game production-icon atlas. A precise regular 4x4 square grid of SIXTEEN DIFFERENT BORDERLESS SQUARE PAINTINGS, equal squares edge to edge, each scene goes all the way to its edges. Square canvas. Absolutely no text, letters, numerals, logos, watermarks, decorative frames, UI labels, lines, margins or gutters anywhere. Each cell is an individual beautiful close-up icon with a SINGLE CENTRAL READABLE SUBJECT that fills the square, a unique dramatic sky or smoky environment, unmistakable bulky silhouettes for tiny thumbnail readability, high contrast, rich shadows, painterly crisp details, realistic hand-painted retro military box-art, brush texture, cinematic light. Original fictional dieselpunk technology, gunmetal navy and olive steel with azure turquoise painted details, warm fire and a little yellow hazard paint in the machinery. No real or familiar insignia, no recognizable characters. Each subject centered vertically, leave the bottom fifth of each square for darker shadow. Do not merge any squares.
 > Strict left-to-right row order:
@@ -60,7 +60,7 @@
 
 ## 3.0 苏联生产与电台插图
 
-[红色生产图集](public/assets/portraits-red.png)使用内置 image_gen 工具生成。完整提示如下。
+[红色生产图集](public/assets/portraits-red.webp)使用内置 image_gen 工具生成。完整提示如下。
 
 > Create a new original asset sheet for our tactical game: a precise regular 4 by 4 square grid of SIXTEEN DIFFERENT BORDERLESS SQUARE PAINTINGS, equal squares edge to edge, each scene fills the entire square, square canvas. No frames, no lines, no gutters, no labels, no logo, no text. Use authentic beautifully illustrated military production icons like late 1990s hand-painted box art. Each picture a close-up hero shot of a separate object, high impact detailed realistic painterly shading, physical armored steel textures, glowing sparks with smoke, distinctive strong silhouettes, retro industrial alternate-history armored army design. Dramatic low angle hero lighting, sunset vibrant scarlet, warm light ivory haze and near-black gunmetal, splashes of red painted metal in every square. Occasional warm gold accents. No recognizable franchise designs / characters or preexisting game assets. Keep main subject highly readable at tiny scale, leave bottom 15% for darker shadow only. All designs unique, Eastern European armored industrial aesthetic, concrete, dark steel plate, heavy chunky riveted shapes, red flags with no logos.
 > Strict row order from LEFT to RIGHT:
@@ -74,7 +74,7 @@
 
 新添的 32 张生产插画使用内置 image_gen 生成。根据物理单元格用 CSS 精灵图定位。新战场的焦土、弹坑、烧毁车体、海面和道路由 Canvas 绘制。两军新式武器的电弧、热焰、冲击波、舰笛等声音使用 Web Audio 合成。源文件位于 [audio.js](public/audio.js)。
 
-[盟军扩展图集](public/assets/reinforce-blue.png)的完整生成提示如下。
+[盟军扩展图集](public/assets/reinforce-blue.webp)的完整生成提示如下。
 
 > Create an ORIGINAL game inventory asset atlas, perfectly square 1:1 image, precision grid of FOUR columns and FOUR rows of sixteen different edge-to-edge military thumbnail paintings for an alternate-history tactical game. 4X4 square grid. No gutters, no lines, no borders, no labels, no typography, no logos or UI. Each of the 16 paintings is a separate square, sharp and legible at 72 px, one dramatically framed dominant subject in the center upper 70 percent, unobtrusive dark ground at the bottom 25%. Classic late 90s detailed box art, high contrast realistic painted steel, sparks, smoke, dramatic shafts of light. Original fictional units and structures, no franchise imagery or familiar characters. Color scheme ice blue, cyan light, steel-blue armour, white and graphite high-tech, golden dawn glints on edges, a visually cohesive set. Exact square cells, LEFT TO RIGHT in each row as follows.
 > ROW 1. 1 Naval shipyard with cranes at a ship slipway near blue sea. 2 gleaming domed research lab with glass and antennas. 3 giant vertical futuristic orbital cannon glowing charged electric cyan into sky, open emitter petals. 4 tower with upward facing rocket launcher pods aiming at planes.
@@ -83,7 +83,7 @@
 > ROW 4. 1 steel gray sleek fighter jet banking. 2 small speedy navy patrol boat bouncing through waves. 3 modern guided missile destroyer with a white radar mast launching a vertical missile. 4 huge broadside heavy warship firing streaks of blue light in rough sea.
 > IMPORTANT: precisely sixteen equal sized different squares in a 4 by 4 formation. Fill entire canvas. No text or markings anywhere.
 
-[苏联扩展图集](public/assets/reinforce-red.png)的完整生成提示如下。
+[苏联扩展图集](public/assets/reinforce-red.webp)的完整生成提示如下。
 
 > Create an ORIGINAL game inventory asset atlas, perfectly square 1:1 image, precision grid of FOUR columns and FOUR rows of sixteen different edge-to-edge military thumbnail paintings for an alternate-history tactical game. 4X4 square grid. No gutters, no lines, no borders, no labels, no typography, no logos or UI. Each of the 16 paintings is a separate square, sharp and legible at 72 px, one dramatically framed dominant subject in the center upper 70 percent, unobtrusive dark ground at the bottom 25%. Classic late 90s detailed box art, high contrast realistic painted steel, sparks, smoke, dramatic shafts of light. Original fictional units and structures, no franchise imagery or familiar characters. Color scheme red baked enamel, red flags without symbols, dark steel, gold fiery rim light reflected in smoke. Heavy industrial and brutalist concrete technology. Exact square cells, LEFT TO RIGHT within each row.
 > ROW 1. 1 massive red dockyards at sea with heavy red shipyard crane. 2 fortified brick factory research institute with golden dome, radio antennas. 3 huge red-tipped strategic missile rising from silo amid hot smoke. 4 turret with four upward facing long-barrel anti-aircraft guns firing.
@@ -97,7 +97,7 @@
 
 地形、桥梁、舰载机和两军六种新舰的模型由本项目的程序绘制。每艘舰艇有 16 个朝向。运输船会随装载状态切换甲板。舰艇图集按标准对战、同阵营和合作配色分别烘焙，按需载入。运行 `node tools/bake-machines.cjs --fleet` 可重建新舰图集。潜艇的声呐提示由 Web Audio 合成。
 
-海军生产栏的 [六格舰艇图集](public/assets/fleet.png) 使用内置 image_gen 工具生成。完整提示如下。
+海军生产栏的 [六格舰艇图集](public/assets/fleet.webp) 使用内置 image_gen 工具生成。完整提示如下。
 
 > Use case: stylized-concept. Create ONE ORIGINAL naval inventory texture atlas for a strategy video game, landscape 3:2 canvas, exactly THREE equal columns by TWO equal rows for SIX square edge-to-edge paintings. No gaps, borders, labels, text, lettering, insignia, flags, numbers or logos. Each cell a tight dynamic close-up 3/4 angle of a fictional military ship, painterly classic 1990s military box art style, highly legible thumbnail silhouettes, detailed metal and foam, distinct backgrounds. Upper row all steel and cyan accents in cool morning light on a deep teal sea. Lower row all dark industrial grey and red accents under a dramatic sunset sky, orange rim light and smoke. Keep ship subjects centered, prominently filling the middle of their own square.
 > Upper left: amphibious military hovercraft transport charging onto a beach, front ramp lowered, turquoise railings, small tank inside, black inflatable skirt with huge twin circular fans at back. Upper middle: sleek dark stealth submarine surfacing diagonally out of the water, high angular sail and periscope thrashing through white sea spray. Upper right: giant high-tech aircraft carrier with flat long runway deck and small modern jets on deck, one departing the deck.
@@ -116,7 +116,7 @@
 
 ## 8.0 战役插画及声音
 
-内置 ImageGen 文生图模式原创生成两张四联画，每张包含四章场景。游戏通过 CSS 选择每章对应的画面。战役画面是剧情插画。下列提示词对应 [盟军原图](public/assets/story/west.png) 和 [苏军原图](public/assets/story/east.png)。德国与古巴新单位由本项目的程序模型绘制。
+内置 ImageGen 文生图模式原创生成两张四联画，每张包含四章场景。游戏通过 CSS 选择每章对应的画面。战役画面是剧情插画。下列提示词对应 [盟军原图](public/assets/story/west.webp) 和 [苏军原图](public/assets/story/east.webp)。德国与古巴新单位由本项目的程序模型绘制。
 
 盟军四段剧情简报使用 Sound 和本项目原有的虚构中文声线。海岸、引擎、风雪和废墟的四段环境音使用 Sound 制作。经分段、单声道转换、淡入淡出和音量调整后，随游戏保存在 `public/assets/story` 的 `west0.wav` 到 `west3.wav`、`front0.wav` 到 `front3.wav`。Sound 拦截了苏军线的新配音请求，苏军线使用文字剧情、已有的中文战斗通报和环境音。
 
@@ -130,7 +130,7 @@ An original 2-by-2 grid atlas of FOUR equally sized, perfectly aligned landscape
 
 ## 9.0 单位肖像、模型与电台
 
-内置 ImageGen 文生图模式生成一张 [16 格插画图集](public/assets/corps.png)。游戏用 CSS 选取 13 个生产肖像和两个电台头像。新增肖像包含两个阵营各自的工程师、各国特色装备与两种防御建筑。战场模型沿用本项目的程序化绘制，改善步兵骨架、专属武器及八类建筑的轮廓和地标。通过 `node tools/bake-machines.cjs --field` 生成 14 组地面和航空模型缓存。
+内置 ImageGen 文生图模式生成一张 [16 格插画图集](public/assets/corps.webp)。游戏用 CSS 选取 13 个生产肖像和两个电台头像。新增肖像包含两个阵营各自的工程师、各国特色装备与两种防御建筑。战场模型沿用本项目的程序化绘制，改善步兵骨架、专属武器及八类建筑的轮廓和地标。通过 `node tools/bake-machines.cjs --field` 生成 14 组地面和航空模型缓存。
 
 单位应答采用经授权保存的两套虚构普通话电台声线。Sound 分四组录制，按单句核听后截取，调整停顿、淡入淡出和增益。游戏在 `public/assets/audio/allies.wav` 与 `public/assets/audio/soviet.wav` 两份 24 kHz 单声道录音中按时间索引选择 51 句独立台词，部分兵种另有语速和音高处理。`public/respond.js` 记录字幕和每句起止位置。语音、音效和音乐可独立调音。
 
@@ -147,11 +147,11 @@ Exactly 16 different square illustrations in a regular four-column by four-row g
 
 战役新增两幅四格场景画，均通过内置 ImageGen 文生图生成。游戏按场景取景，叠加天气、字幕、音效和操作控件。以下是文件位置和实际提示词。
 
-### [public/assets/story/west10.png](public/assets/story/west10.png)
+### [public/assets/story/west10.webp](public/assets/story/west10.webp)
 
 Original historical-scene illustration for a WWII strategy game's cinematic prologue. Generate a 2048x1152 landscape TWO BY TWO contact sheet of four independent dramatic wide cinematic stills, hard cuts at exact horizontal and vertical midlines. All four panels equal size and 16:9. No gutters gaps borders lettering numbers watermark flags or text. Full bleed. Rich high-end digitally painted historical realism, film grain, muted weathered colours, sharp atmospheric perspective, strong silhouette, harrowing scale, exhausted human faces and poignant quiet moments, expressive volumetric light and smoky backlighting. No gore. No famous person, recognizable franchise character or film frame. Each scene holds its own focus in the middle or right, no text. Top left: southern England 1940, exhausted young British ground crew woman in overalls on a coastal airfield looking up at three tiny dogfighting prop planes and contrails in the pale blue sky, burning hangar and tall steel lattice radar towers. Top right: Sicily 1943 shortly before dawn, a misdropped Allied paratrooper in khaki untangling his white canopy from a gnarled olive tree looking out toward a single stone arch bridge, flares lighting an indigo sky. Bottom left: Arnhem 1944 British airborne soldier with a field radio in a ruined apartment, beyond the shattered window the huge arch of a steel road bridge over the Rhine is silhouetted against a burning town at sunset. Bottom right: March 1945 Remagen, close to the water, American combat engineers securing the damaged girder of a massive iron truss railway bridge, towers at far end, cables, cold water spray, flat overcast silver light and a shaft of sunlight.
 
-### [public/assets/story/east10.png](public/assets/story/east10.png)
+### [public/assets/story/east10.webp](public/assets/story/east10.webp)
 
 Original historical-scene illustration for a WWII strategy game's cinematic prologue. Generate a 2048x1152 landscape TWO BY TWO contact sheet of four independent dramatic wide cinematic stills, hard cuts at exact horizontal and vertical midlines. All four panels equal size and 16:9. No gutters gaps borders lettering numbers watermark flags or text. Full bleed. Rich high-end digitally painted historical realism, film grain, muted weathered colours, sharp atmospheric perspective, strong silhouette, harrowing scale, exhausted human faces and poignant quiet moments, expressive volumetric light and smoky backlighting. No gore. No famous person, recognizable franchise character or film frame. Each scene holds its own focus in the middle or right, no text. Top left: Brest Fortress June 1941, a young Soviet messenger in olive clutching a roll of wire running through a crumbling red brick archway as dust billows through dawn sunlight, comrades retreat. Top right: January 1943 lake Ladoga ice, a worn Soviet mechanic in thick sheepskin ushanka and a wartime supply truck convoy on a frozen lake stretching to the horizon under blinding snow, blue shadow. Bottom left: Crossing the Dnieper in September 1943, men in wooden rowboats in a cold black river under a flare, line of steep silhouetted bluffs, burning reflections. Bottom right: outskirts of Minsk July 1944, sunlit birch forest, weary Soviet soldiers in olive crouched near railway tracks watching a column of fleeing military trucks winding into a smouldering industrial city on the horizon. Strong green foliage and rusty tracks.
 
@@ -166,3 +166,10 @@ Original historical-scene illustration for a WWII strategy game's cinematic prol
 - [体积素材生成器](tools/volumes.cpp) 用三维噪声、体积光线步进和热辐射色阶生成 [40 帧蘑菇云](public/assets/mushroom.webp)及[烟、尘、雾和火](public/assets/vapor.webp)。重新生成时需 C++17 编译器和 libwebp，命令见源码首行注释。游戏直接使用预渲染图集。
 - 运输机、悬挂伞具、支援徽图、闪电分枝和瞄准刻度均在项目内绘制。代码分别见 [airlift.js](public/airlift.js)、[payloads.js](public/payloads.js)、[lightning.js](public/lightning.js) 与 [designator.js](public/designator.js)。[detonations.js](public/detonations.js) 按模拟时间合成冲击波、抛射物和烟柱。
 - [战场预览](previews/v12/skills.mp4)使用本项目的游戏引擎输出测试对局，未添加音乐或音轨。该文件不计入网页下载和离线资源包。
+
+## 13.0 常规武器与战损
+
+- [常规武器](public/ordnance.js)、[空袭](public/airpower.js)与[建筑及车辆战损](public/ruins.js)由游戏引擎绘制。建筑碎片和坦克炮塔使用现有模型在被击毁时的朝向，烟雾与碎片由对局时钟驱动。
+- [战斗混音器](public/combat-sound.js)在本机合成 19 种音效。[音画时序](public/engagement.js)随播放速度切换，保留单独的发射与命中位置。战役配乐和角色录音沿用已有资源。
+- 游戏内 13 张场景与头像图集使用 WebP 格式，保留原始尺寸。对应的 PNG 源图在 [12.0 的素材目录](https://github.com/zewei94yomi/rift-coast/tree/e746e90/public/assets)。
+- [16 秒演示](previews/v13/combat.mp4)使用引擎的测试场景和战斗音效，以每秒 30 帧输出。测试场景安排了射击顺序和致命命中，用于逐帧检查效果。视频只用于展示，网页游戏不会下载。

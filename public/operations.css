@@ -45,8 +45,8 @@ html:fullscreen,html:-webkit-full-screen{margin:0;width:100%;height:100%;backgro
 #match #catalog .lock{right:2px}
 #match #catalog .sweep{font-size:clamp(11px,5.6cqw,19px);padding-bottom:1.25em}
 #match #catalog .portrait{inset:0 0 10%}
-#match #catalog .portrait.extra{background-image:url(assets/reinforce-blue.png)}
-#match[data-faction=soviet] #catalog .portrait.extra{background-image:url(assets/reinforce-red.png)}
+#match #catalog .portrait.extra{background-image:url(assets/reinforce-blue.webp)}
+#match[data-faction=soviet] #catalog .portrait.extra{background-image:url(assets/reinforce-red.webp)}
 #catalog .naval-guide{grid-column:1/-1;grid-row:span 1;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;column-gap:6px;text-align:center;padding:3px;background:var(--grain),linear-gradient(155deg,var(--mid),var(--deep));font-size:clamp(11px,4.7cqw,15px);line-height:1.2}
 .naval-guide span{order:2;width:100%}
 #match #catalog .naval-guide button{padding:.32em .7em;background:var(--choice);color:white;min-height:29px}
@@ -174,7 +174,7 @@ html:fullscreen,html:-webkit-full-screen{margin:0;width:100%;height:100%;backgro
 #dialog .seg [data-act=seed]{grid-column:span 3;white-space:nowrap}
 #dialog .seg [data-act=seed]:nth-child(n+5){grid-column:span 4}
 #dialog .seg [data-act=seed]:nth-child(n+5)::after{content:' 96²';font:700 .82em var(--mono);color:#91dfec}
-#match #catalog .portrait.fleet-icon{background-image:url(assets/fleet.png);background-size:300% 200%;background-position:var(--cx) 0}
+#match #catalog .portrait.fleet-icon{background-image:url(assets/fleet.webp);background-size:300% 200%;background-position:var(--cx) 0}
 #match[data-faction=soviet] #catalog .portrait.fleet-icon{background-position:var(--cx) 100%}
 #match #catalog .naval-guide{display:flex;gap:3px;flex-wrap:nowrap}
 #match #catalog .naval-guide button{flex:1;min-width:0;white-space:nowrap;padding:2px;height:clamp(33px,7.8vh,50px);font-size:clamp(10px,5.2cqw,14px)}

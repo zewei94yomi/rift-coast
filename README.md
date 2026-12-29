@@ -1,8 +1,20 @@
-# 裂岸行动 · RIFT COAST 12.0
+# 裂岸行动 · RIFT COAST 13.0
 
 原创网页即时战略游戏。可游玩两条单人剧情战役、单人挑战电脑，或在同一局域网双人至九人对战、组队打电脑。手机和 iPad 请横屏使用。
 
 [直接游玩](https://zewei94yomi.github.io/rift-coast/)　·　[下载局域网版](https://github.com/zewei94yomi/rift-coast/archive/refs/heads/main.zip)　·　[网页离线指南](PAGES.md)
+
+## 13.0 炮火与废墟
+
+[观看 16 秒有声演示](https://raw.githubusercontent.com/zewei94yomi/rift-coast/main/previews/v13/combat.mp4)
+
+| 导弹齐射 | 工厂倒塌 |
+| --- | --- |
+| ![导弹发动机点火和飞行烟迹](previews/v13/missiles.jpg) | ![屋顶破裂，烟囱倾倒](previews/v13/collapse.jpg) |
+
+开炮时能看到炮口两侧喷出的火焰和被掀起的尘土。弹丸击中装甲后，火星沿弹道方向飞散。受致命打击的坦克会抛出炮塔与履带，建筑先破裂再倒塌。空袭中可以从弹体下方的影子判断落点。
+
+爆炸声的位置跟随落点，开火声来自射手。切到手机横屏或拖动镜头时，游戏会按负载减少烟尘和碎片数量。开启系统的“减少动态效果”可以关闭震动并减弱闪光。战斗规则与 12.0 保持一致。
 
 ## 12.0 战场特效
 
@@ -239,7 +251,7 @@
 
 在项目目录运行 `npm test`。使用 `npm run build:pages` 创建静态发布目录，使用 `npm run test:pages` 验证静态部署和离线游玩。单独验证联机可运行 `node --test test/network*.test.js`。联机测试会在本机回环地址的随机端口启动临时服务器，连接最多九个客户端并在结束后关闭。
 
-安装 Playwright 后可用 `npm run test:ui` 串联全部浏览器检查。新版可单独执行 `npm run test:front`（撤单、界面、安全区、目标及电台）、`npm run test:models`（模型与阵营）、 `npm run test:field`（战况、横屏边距、切栏、生产与锁定）、`npm run test:campaign`（战役简报、任务、支援、结算与纪录）、`npm run test:touch`（拖图与惯性）、`npm run test:countries`（九国及随机国家、电脑配置、专属装备与触屏操作）、`npm run test:land`（大图与多人编组）、`npm run test:bridges`（破障、断桥和工程师）和 `npm run test:specialists`（双队列部署、伞降、联光塔和伤害数值）。其他检查包括 `npm run test:force`（强攻和误触保护）、`npm run test:edges`（边缘滚屏）、`npm run test:browser`（键鼠、触控、同阵营对战）、`npm run test:squad`（四人自由组队、标记、重赛）、`npm run test:input`（键盘生产和触屏选兵）、`npm run test:coop`（双人对两台电脑与断线恢复）、`npm run test:industry`（两阵营生产与取消退款）、`npm run test:fleet`（舰艇出港、基地车过河展开）、`npm run test:landing`（三张大地图中的接兵与登陆）和 `npm run test:operations`（连点、逐件撤单、四线、超武）。部分用例使用临时测试页面快速进入后期战场，正式网页无调试入口。脚本会另开临时本地服务器，不接触现有对局。开发环境若有 Playwright 和它的 Chromium，运行 `npm run test:browser`。使用系统 Chrome 时可在 macOS / Linux 运行 `CHANNEL=chrome npm run test:browser`。如已安装 Playwright 的 WebKit，执行 `BROWSER=webkit npm run test:browser`。游戏本身和普通单元测试无需 Playwright。
+安装 Playwright 后可用 `npm run test:ui` 串联全部浏览器检查。可单独执行 `npm run test:combat`（炮火、空袭、音效时序、结算与 72 单位交火）、 `npm run test:front`（撤单、界面、安全区、目标及电台）、`npm run test:models`（模型与阵营）、 `npm run test:field`（战况、横屏边距、切栏、生产与锁定）、`npm run test:campaign`（战役简报、任务、支援、结算与纪录）、`npm run test:touch`（拖图与惯性）、`npm run test:countries`（九国及随机国家、电脑配置、专属装备与触屏操作）、`npm run test:land`（大图与多人编组）、`npm run test:bridges`（破障、断桥和工程师）和 `npm run test:specialists`（双队列部署、伞降、联光塔和伤害数值）。其他检查包括 `npm run test:force`（强攻和误触保护）、`npm run test:edges`（边缘滚屏）、`npm run test:browser`（键鼠、触控、同阵营对战）、`npm run test:squad`（四人自由组队、标记、重赛）、`npm run test:input`（键盘生产和触屏选兵）、`npm run test:coop`（双人对两台电脑与断线恢复）、`npm run test:industry`（两阵营生产与取消退款）、`npm run test:fleet`（舰艇出港、基地车过河展开）、`npm run test:landing`（三张大地图中的接兵与登陆）和 `npm run test:operations`（连点、逐件撤单、四线、超武）。部分用例使用临时测试页面快速进入后期战场，正式网页无调试入口。脚本会另开临时本地服务器，不接触现有对局。开发环境若有 Playwright 和它的 Chromium，运行 `npm run test:browser`。使用系统 Chrome 时可在 macOS / Linux 运行 `CHANNEL=chrome npm run test:browser`。如已安装 Playwright 的 WebKit，执行 `BROWSER=webkit npm run test:browser`。游戏本身和普通单元测试无需 Playwright。
 
 ## 文件与素材
 

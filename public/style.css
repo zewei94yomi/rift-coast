@@ -19,7 +19,7 @@ button svg,span svg{width:1.35em;height:1.35em;flex-shrink:0}
 h1,h2,h3,p{margin:0}
 #menu{--m:min(1vw,1.84vh);--gap:max(10px,calc(var(--m) * 1.08));isolation:isolate}
 .art,#sparks{position:absolute;inset:0;pointer-events:none;z-index:-1}
-.art{background:linear-gradient(0deg,#030b10bf,transparent 19%),linear-gradient(90deg,#04151d89,#07192151 35%,transparent 60%),url(assets/coast.png) 26% 50% / cover}
+.art{background:linear-gradient(0deg,#030b10bf,transparent 19%),linear-gradient(90deg,#04151d89,#07192151 35%,transparent 60%),url(assets/coast.webp) 26% 50% / cover}
 #sparks i{position:absolute;border-radius:50%;background:#ffcc82;box-shadow:0 0 5px 2px #ff541287;animation:ember linear infinite}
 @keyframes ember{0%,100%{opacity:0}30%{opacity:.95}70%{opacity:.6}100%{transform:translate(7vw,-32vh) scale(.35)}}
 .menu-column{position:absolute;left:max(calc(var(--left) + 26px),8vw);top:48%;transform:translateY(-50%);width:calc(var(--m)*31.8)}

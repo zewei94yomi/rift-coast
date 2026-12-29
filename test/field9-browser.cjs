@@ -66,7 +66,7 @@ async function inspect(browser,url,width,height,padding,country,formation){
   const art=await p.locator('.elite-portrait').evaluateAll(list=>list.map(el=>[getComputedStyle(el).backgroundImage,getComputedStyle(el).backgroundPosition]))
   assert.equal(art.length,2)
   assert.equal(new Set(art.map(a=>a[1])).size,2)
-  assert.ok(art.every(a=>a[0].includes('corps.png')))
+  assert.ok(art.every(a=>a[0].includes('corps.webp')))
   await p.evaluate(async()=>{
     const b=window.battleView(),{spawn}=await import('./sim.js'),{stopRadio}=await import('./audio.js')
     stopRadio()

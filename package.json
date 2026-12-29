@@ -1,6 +1,6 @@
 {
   "name": "rift-coast",
-  "version": "12.0.0",
+  "version": "13.0.0",
   "private": true,
   "type": "module",
   "description": "裂岸行动 · 局域网即时战略",
@@ -12,6 +12,7 @@
     "test:industry": "node test/industry-browser.cjs",
     "test:fleet": "node test/fleet-browser.cjs",
     "test:landing": "node test/landing-browser.cjs",
+    "test:combat": "node test/engagement-browser.cjs",
     "test:effects": "node test/effects12-browser.cjs",
     "test:operations": "node test/operations-browser.cjs",
     "test:squad": "node test/squad-browser.cjs",
@@ -27,7 +28,7 @@
     "test:field": "node test/field9-browser.cjs",
     "test:front": "node test/front10-browser.cjs",
     "test:models": "node test/models10-browser.cjs",
-    "test:ui": "npm run test:effects && npm run test:front && npm run test:models && npm run test:field && npm run test:browser && npm run test:coop && npm run test:industry && npm run test:fleet && npm run test:landing && npm run test:operations && npm run test:squad && npm run test:input && npm run test:edges && npm run test:force && npm run test:bridges && npm run test:land && npm run test:specialists && npm run test:countries && npm run test:campaign && npm run test:touch",
+    "test:ui": "npm run test:combat && npm run test:effects && npm run test:front && npm run test:models && npm run test:field && npm run test:browser && npm run test:coop && npm run test:industry && npm run test:fleet && npm run test:landing && npm run test:operations && npm run test:squad && npm run test:input && npm run test:edges && npm run test:force && npm run test:bridges && npm run test:land && npm run test:specialists && npm run test:countries && npm run test:campaign && npm run test:touch",
     "build:pages": "node tools/build-pages.mjs",
     "test:pages": "npm run build:pages && node test/pages-browser.cjs"
   },

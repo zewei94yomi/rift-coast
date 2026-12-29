@@ -36,7 +36,7 @@ test('Old and malformed records cannot change the communications roll or invent 
 })
 
 for(const [key,list] of [['west',ids.slice(0,8)],['east',ids.slice(8)]])test(key+' finale carries personal losses and counts only the local front',()=>{
-  assert.ok(existsSync(new URL('../public/assets/story/'+key+'11.png',import.meta.url)))
+  assert.ok(existsSync(new URL('../public/assets/story/'+key+'11.webp',import.meta.url)))
   const records=Object.fromEntries(ids.map(id=>[id,{watchRoute:0,rescued:6}]))
   const safe=homecoming(key,list,records)
   assert.match(safe[1][2],/48 人归队/)
