@@ -2,7 +2,7 @@
 // measures 40 model units on each side, projecting to an 80 × 40 diamond.
 export const MINIATURES = ['hq','power','barracks','refinery','factory','turret','radar','airfield',
   'wall','rifle','rocket','scout','tank','harvester','arty','heli',
-  'shipyard','lab','superweapon','flak','bunker','depot','sniper','heavy',
+  'shipyard','lab','superweapon','flak','bunker','depot','mortar','heavy',
   'commando','mcv','assault','aa','fighter','cutter','destroyer','cruiser',
   'transport','submarine','carrier']
 const TAU = Math.PI * 2
@@ -1009,7 +1009,7 @@ function wall(m,t) {
 // Webbing, field equipment and clothing. All coordinates are in the
 // soldier's local frame, so the load follows the torso during a stride.
 function fieldKit(m,t,type,rocket,pose,cloth,vest){
-  const light=!type||type==='sniper'||type==='para'
+  const light=!type||type==='mortar'||type==='para'
   const leather=m.red?0x5c3825:0x394437
   const trim=m.red?brass:ice
   for(const s of [-1,1]){
@@ -1072,7 +1072,7 @@ function fieldKit(m,t,type,rocket,pose,cloth,vest){
 // Team patch and the identifying gear are deliberately visible from above.
 function infantry(m,t,rocket,pose,type) {
   const tech=type==='engineer',marks=type==='sharpshooter',jump=type==='para'
-  const rad=type==='radTrooper',recon=type==='sniper'&&!m.red
+  const rad=type==='radTrooper'
   const khaki=0x988463,field=0x4d6153,slate=0x516071,web=0x554737
   const vest=tech?(m.red?0xc3772d:0xdb9631):rad?0xc4a832:marks?field:jump?khaki:m.red?0x826342:field
   const cloth=tech?(m.red?0x544539:0x445669):rad?0x7e7334:marks?0x515a36:jump?0x777459:m.red?khaki:slate
@@ -1143,7 +1143,7 @@ function infantry(m,t,rocket,pose,type) {
       for(const s of [-1,1])m.box(0,s*4.75,23.1,5.6,2.1,6.8,0x49352e,.6)
     }
   }
-  if(tech||rad||marks||type==='grenadier'||type==='saboteur')return
+  if(tech||rad||marks||type==='saboteur')return
   if(!jump&&(type||rocket||!m.red)){
     // Shaped combat helmet with a rolled lip, liner, rocker clips and
     // pressed longitudinal ribs. Keep the team stripe around the rim.
@@ -2383,7 +2383,7 @@ function service(m,t){
 
 
 function specialist(m,t,pose,type){
-  if(type==='sniper'){
+  if(type==='mortar'){
     if(m.red){
       m.drum(.5,0,30,6,3,0x807458,4)
       m.rod(8,4,8,16,4,36,3.3,dark)
@@ -3117,44 +3117,6 @@ function marksman(m,t,pose){
   m.rod(10,3,24,10,3,26.5,1.47,steel)
 }
 
-function grenadier(m,t,pose){
-  infantry(m,t,false,pose,'grenadier')
-  // A broad alpine beret slumps toward the left shoulder.
-  const brim=(r,z,offset,tilt)=>Array.from({length:14},(_,i)=>{
-    const a=i*TAU/14
-    return m.point(.3+Math.cos(a)*r,offset+Math.sin(a)*r*1.11,z+Math.sin(a)*tilt)
-  })
-  const rim=brim(7.15,30.3,-1.4,1.45)
-  m.loft(brim(5.65,27.8,0,0),rim,0x163f80,null)
-  m.loft(rim,brim(5.6,34.2,-.8,1.4),0x235ab9,0x3881de)
-  for(const y of [-1,1]){
-    m.rod(-4.4,5.1*y,16.1,2.8,5.1*y,20,1.32,0x96825d,5)
-    m.rod(-2,4.5*y,23,3.6,3.5*y,21,1.01,ivory,6)
-    m.box(-2,6*y,18,3.51,2.92,1.27,0x734f24)
-  }
-  for(let i=0;i<5;i++){
-    m.rod(9+i*1.31,-.1,21+i*.88,9.31+i*1.31,-.1,21.21+i*.88,1.11,brass)
-  }
-  m.box(6.6,1,29,1.6,2.6,3,gold,.45)
-  m.box(7.4,1,30,1,3.8,1,ivory)
-  // Team-coloured pack with a row of exposed brass shells.
-  m.box(-7,0,12,6,13,9,t,1)
-  m.box(-7,0,17,6.6,13.6,1.8,rubber,1)
-  for(const y of [-4,0,4]){
-    m.drum(-8,y,21,1.8,4.5,0xd69b42)
-    m.drum(-8,y,25.5,1.8,2.2,0xffce54,.9)
-  }
-  for(const s of [-1,1])m.box(0,s*6,19,7,4,4.6,t,1,.4)
-  // Drum-fed launcher sitting above the supporting hand.
-  m.rod(2,3,19,10,3,21,2.4,rubber)
-  m.rod(8,0,21,8,6,21,4.3,0xa77d40,10)
-  m.rod(8,6,21,8,7,21,3.6,steel,10)
-  m.rod(8,7,21,8,7.6,21,1.4,black)
-  m.rod(10,3,21,22,3,29,3.15,panel)
-  m.rod(14.5,3,24,17.5,3,26,3.55,gold)
-  m.rod(20.5,3,28,23.5,3,30,3.8,steel)
-  m.rod(23.5,3,30,24.1,3,30.4,2.75,black)
-}
 function fallout(m,t,pose){
   infantry(m,t,false,pose,'radTrooper')
   const lime=glow+0x9feb33
@@ -3314,22 +3276,103 @@ function hunterGun(m,t){
   m.rod(45,0,23.9,47.4,0,24.1,3.75,ivory,8)
   m.rod(49,0,24.2,51,0,24.34,3.75,ivory,8)
 }
-function breach(m,t,armoured){
-  if(armoured)tracked(m,t,false)
-  else{
-    wheels(m,[-13,-5,12],13,5)
-    m.box(0,0,5,39,20,5,steel,2)
-    m.box(12,0,10,14,19,12,t,2,1.4)
-    m.box(18,0,14,2,16,5,glass,1)
-    m.box(12,0,20,13,18,2,sand,1)
-    m.box(20,0,7,3,22,4,rubber,1)
-    for(const side of [-1,1])m.box(20,7*side,10,2,4,2,glow+ivory)
+// Insulated skirts feed two outboard capacitor banks. The copper ring stack
+// and porcelain baffles are broad enough to read on a phone at default zoom.
+function teslaTank(m,t){
+  tracked(m,t,false)
+  const alloy=0x35435a,gunmetal=0x222a39,copper=0xda7939,ceramic=0xd3e4ee
+  const cell=glow+0x62cfff
+  for(const s of [-1,1]){
+    const y=s*15
+    // Recessed blue capacitor cells, armoured lids and retaining straps.
+    m.box(0,y,8,39,8,7,gunmetal,1.3,.4)
+    for(let j=-2;j<=2;j++){
+      const x=j*7.7
+      m.box(x,y,11.7,7.25,8,4.2,j===0||Math.abs(j)===2?t:alloy,.81,.5)
+      m.box(x,19*s,9.2,6.8,1.25,4.28,j%2?marine:t,.56,.16)
+      m.box(x,19.6*s,10,4.71,.5,2.43,black,.25)
+      m.box(x,20*s,10.53,3.66,.52,1.36,cell)
+      m.rod(x+2.34,16*s,15.92,x+2.34,13*s,15.92,.63,zinc,5)
+    }
+    m.rod(10,15*s,16,-13,15*s,16,1.38,copper,7)
+    for(let j=-1;j<=1;j++)m.rod(j*8-2,y,16,j*8,y,16,1.63,black,7)
+    // Ceramic posts and grounded conductors behind the cage.
+    const x=-14
+    m.box(x,y,14,10,8.5,4,alloy,1)
+    m.drum(x,y,18,4.1,4,t,3.55,steel,10)
+    m.drum(x,y,22,2.05,8,gunmetal)
+    for(let i=0;i<3;i++)m.drum(x,y,22+2.3*i,3.71,1.24,ceramic,2.76,ice,10)
+    m.drum(x,y,29,2.93,1.7,copper,2.85)
+    m.drum(x,y,30.7,2.92,1.5,cell,1.86,glow+ivory,10)
+    m.rod(-12,12*s,18,-6,8*s,22,1.72,copper)
+    m.rod(-11,12*s,18,-5.5,12*s,21,1.5,gunmetal)
+    m.rod(-5.5,12*s,21,4,12*s,21,1.5,gunmetal)
+    m.rod(4,12*s,21,7,9*s,23,1.5,copper)
+    for(const a of [-4.5,-3.24,1.46,2.72])m.rod(a,12*s,21,a+.7,12*s,21,1.68,grey,7)
+    m.box(15.67,11*s,16.1,5.9,8.17,1.61,gunmetal,.44)
+    for(let n=0;n<4;n++)m.box(14+n*1.22,11*s,17.63,.63,6.13,.69,steelBlue)
+    for(const a of [-7,7]){
+      m.rod(a,16*s,16,a,16*s,19.5,.48,zinc,5)
+      m.rod(a,16*s,19.5,a-1,15*s,19.7,.44,steel,5)
+    }
+    m.rod(-7,16*s,19.5,7,16*s,19.5,.48,zinc,5)
+    m.box(18,11*s,12,6.5,10,5,t,1.2,.9)
+    m.box(21.25,11*s,13,2.1,7,3.5,gunmetal,.7)
+    m.box(22.39,11*s,14,.58,5.32,1.29,glow+ivory)
+    m.rod(23,1*s,7,21,15*s,7,1.4,steelBlue,5)
+    m.box(18,16*s,10,4,5,3,brass,.5)
   }
-  const base=armoured?16:10,x=armoured?-2:-8
+  m.box(15,0,13,12.5,18,5.5,alloy,2,1)
+  m.box(13.9,0,18.5,7.36,14,3.9,t,1.7,1)
+  m.box(17.8,0,18.7,1.74,10,2.13,glass,.27)
+  m.box(18.8,0,19.66,.4,9,1.05,cell)
+  m.box(22.2,0,9,2,13,4.61,gunmetal,.7)
+  for(let i=-1;i<=1;i++)m.rod(23.4,4*i-1.18,9.74,23.4,4*i+1.18,13.62,.89,gold,5)
+  // Crown of an air-core winding. The terminal is axisymmetric, so changing
+  // targets never needs a second rotating atlas or a barrel kick.
+  m.drum(0,0,16.5,13,4.35,gunmetal,11.87,t,12)
+  m.drum(0,0,20.8,11.65,2.2,t,10.5)
+  m.drum(0,0,23,10.15,2.1,dark,8.77)
+  m.drum(0,0,25,5.86,15.6,cell,5.36)
+  for(let k=0;k<12;k++){
+    const u=k*TAU/12,x=Math.cos(u),y=Math.sin(u)
+    m.drum(x*9.95,y*9.95,22.61,.93,1.14,k%3===0?brass:zinc,.82,steel,6)
+    m.rod(x*9.81,y*9.81,21.5,x*11.92,y*11.92,18.31,.72,steel,5)
+  }
+  for(let i=0;i<4;i++){
+    const z=24.85+4.08*i,r=9.1-i*.55
+    m.drum(0,0,z,r-.55,1.09,0x784022,r)
+    m.drum(0,0,z+1.09,r,1.33,copper,r-.9,0xffc985)
+    m.drum(0,0,z+2.42,r-.4,.99,glow+0x64bfe9,r-.78)
+  }
+  m.drum(0,0,40,6.3,2.12,ceramic,5.26)
+  m.drum(0,0,42,5.7,3,alloy,7)
+  m.drum(0,0,45,7,1.29,cell,7,cell)
+  m.drum(0,0,46.29,7,1.6,steelBlue,6.42)
+  for(let i=0;i<6;i++){
+    const a=i*TAU/6,x=Math.cos(a),y=Math.sin(a)
+    m.rod(6.7*x,6.7*y,43,7.4*x,7.4*y,46.2,.76,gunmetal,5)
+    m.rod(7.4*x,7.4*y,46.2,4.7*x,4.7*y,49.5,.74,brass,5)
+  }
+  globe(m,0,0,47.89,5.75,0x709ebe)
+  m.drum(0,0,52.78,2.9,1.14,glow+0xbbf4ff,2,glow+ivory)
+  m.effect('inductor',0,0,52.5,[-15,15].map(y=>project(...m.point(-14,y,31.9))))
+}
+
+
+function breach(m,t){
+  wheels(m,[-13,-5,12],13,5)
+  m.box(0,0,5,39,20,5,steel,2)
+  m.box(12,0,10,14,19,12,t,2,1.4)
+  m.box(18,0,14,2,16,5,glass,1)
+  m.box(12,0,20,13,18,2,sand,1)
+  m.box(20,0,7,3,22,4,rubber,1)
+  for(const side of [-1,1])m.box(20,7*side,10,2,4,2,glow+ivory)
+  const base=10,x=-8
   m.box(x,0,base-2,25,24,4,panel,2)
   for(const sign of [-1,1]){
     const y=sign*6
-    m.rod(x-11,y,base+7,x+11,y,base+7,6.1,armoured?0x802b1e:0xcd612e,12)
+    m.rod(x-11,y,base+7,x+11,y,base+7,6.1,0xcd612e,12)
     for(const dx of [-10,-6,6,10])m.rod(x+dx-1,y,base+7,x+dx+1,y,base+7,6.45,Math.abs(dx)>8?steel:gold,12)
     m.rod(x-12,y,base+7,x-11,y,base+7,4,black)
     m.box(x,sign*12,base+4,12,2.5,7,t,1)
@@ -3339,51 +3382,30 @@ function breach(m,t,armoured){
   m.drum(x,0,base+14,4,2,gold)
   m.drum(x,0,base+16,2.7,3,glow+red)
   beacon(m,x,0,base+19)
-  if(armoured){
-    // A high scalloped ram is unique to the tracked carrier.
-    m.box(19,0,5,6,31,9,0x655f55,2,2,gold)
-    for(const s of [-1,1]){
-      m.rod(24,0,13,19,s*17,13,1.5,steel,5)
-      m.rod(25,0,3,20,s*17,3,1.4,grey,5)
-      for(let i=0;i<4;i++){
-        const y=s*(2.1+i*4.15),x=25-Math.abs(y)*.32
-        m.rod(x,y,3,x-1.28,y,12.7,2.95,i%2?0x988c6a:basalt,4)
-        m.rod(x+1.1,y,4.2,x-.12,y,11.74,1.3,i%2?gold:steel,4)
-        m.box(-12.4+i*8,s*15,9,7.85,4,5,0x654638,.74,.54)
-        m.box(-12.4+i*8,s*15,13.4,6.3,3.75,1.51,t,.49)
-      }
-      m.box(-5,s*12,base+9,19,3,5,basalt,.9)
-      m.rod(-15,s*12,base+13,6,s*12,base+13,1.11,steel)
-      for(let i=0;i<3;i++)m.rod(-15+10*i,s*12,base+9,-15+10*i,s*12,base+13,1,dark)
-      m.drum(14,s*7.1,14.2,3.23,3.7,t,2.7)
-      m.rod(14,s*7.1,16.8,17,s*7.1,16.8,1.54,glow+ivory)
-    }
-  }else{
-    // Squared diesel cab, paired canvas rolls, reinforced grille and spares.
-    m.box(19,0,10.5,1.78,10.2,4.15,panel,.21)
-    m.box(19.1,0,14,1.03,15.24,5.19,glass,.27)
-    m.box(19.7,0,17.35,.38,15.5,.95,0x97c3bf)
-    m.box(19.89,0,14,.54,1.03,5.04,zinc)
-    for(let i=-2;i<=2;i++)m.box(19.98,i*1.73,10,.43,.9,4.26,steel)
-    for(const s of [-1,1]){
-      m.box(13,s*9.31,15,8.78,1.11,4.14,glass,.27)
-      m.box(13,s*9.82,17.61,9.27,.55,.75,0x74acb7)
-      m.box(13,s*9.3,13.56,9,.68,1.12,0x83401e)
-      m.rod(18.2,s*7.3,17,18.2,s*12.13,17.61,.58,dark)
-      m.box(18.2,s*12.13,16.03,2.5,1.3,3.42,steel,.44)
-      m.box(11.59,s*10,9,13.3,6.3,1.82,basalt,.54)
-      m.box(-10,s*12,9.48,23,4.87,1.37,0x89582c,.4)
-      m.rod(-19.4,s*9,15,-23,s*9,15,4.5,rubber,10)
-      m.rod(-19.4,s*9,15,-23.28,s*9,15,2.67,steel,10)
-      m.rod(4.3,s*10.89,8,4.3,s*10.89,25,1.45,dark)
-      m.rod(4.3,s*10.89,14,4.3,s*10.89,21,1.57,grey)
-      m.rod(6,s*7.8,22,17.43,s*7.8,22,.53,rubber,5)
-      m.rod(14,s*4,22.64,15,s*4,22.64,1.27,glow+gold)
-    }
-    m.box(10.31,0,22,6.69,14,1.1,0x725d40,.62)
-    for(let i=-1;i<=1;i++)m.rod(8.1+i*2.27,-6,23,8.1+i*2.27,6,23,1.11,0xb1986b)
-    for(const y of [-4,4])m.box(10.31,y,22,7.36,1.28,2.53,rubber)
+  // Squared diesel cab, paired canvas rolls, reinforced grille and spares.
+  m.box(19,0,10.5,1.78,10.2,4.15,panel,.21)
+  m.box(19.1,0,14,1.03,15.24,5.19,glass,.27)
+  m.box(19.7,0,17.35,.38,15.5,.95,0x97c3bf)
+  m.box(19.89,0,14,.54,1.03,5.04,zinc)
+  for(let i=-2;i<=2;i++)m.box(19.98,i*1.73,10,.43,.9,4.26,steel)
+  for(const s of [-1,1]){
+    m.box(13,s*9.31,15,8.78,1.11,4.14,glass,.27)
+    m.box(13,s*9.82,17.61,9.27,.55,.75,0x74acb7)
+    m.box(13,s*9.3,13.56,9,.68,1.12,0x83401e)
+    m.rod(18.2,s*7.3,17,18.2,s*12.13,17.61,.58,dark)
+    m.box(18.2,s*12.13,16.03,2.5,1.3,3.42,steel,.44)
+    m.box(11.59,s*10,9,13.3,6.3,1.82,basalt,.54)
+    m.box(-10,s*12,9.48,23,4.87,1.37,0x89582c,.4)
+    m.rod(-19.4,s*9,15,-23,s*9,15,4.5,rubber,10)
+    m.rod(-19.4,s*9,15,-23.28,s*9,15,2.67,steel,10)
+    m.rod(4.3,s*10.89,8,4.3,s*10.89,25,1.45,dark)
+    m.rod(4.3,s*10.89,14,4.3,s*10.89,21,1.57,grey)
+    m.rod(6,s*7.8,22,17.43,s*7.8,22,.53,rubber,5)
+    m.rod(14,s*4,22.64,15,s*4,22.64,1.27,glow+gold)
   }
+  m.box(10.31,0,22,6.69,14,1.1,0x725d40,.62)
+  for(let i=-1;i<=1;i++)m.rod(8.1+i*2.27,-6,23,8.1+i*2.27,6,23,1.11,0xb1986b)
+  for(const y of [-4,4])m.box(10.31,y,22,7.36,1.28,2.53,rubber)
 }
 
 
@@ -3849,13 +3871,13 @@ const landmarks={hq:commandGates,radar:radarGallery,superweapon:launchWorks,
 
 const crew=type=>(m,t,pose)=>infantry(m,t,false,pose,type)
 const models = {
-  engineer:sapper,sharpshooter:marksman,para:paratrooper,radTrooper:fallout,grenadier,saboteur,
+  engineer:sapper,sharpshooter:marksman,para:paratrooper,radTrooper:fallout,saboteur,
   tankHunter:hunterBody,tankHunterGun:hunterGun,
-  blastCar:(m,t)=>breach(m,t,false),blastTank:(m,t)=>breach(m,t,true),
+  blastCar:breach,teslaTank,
   siegeGun:siegeBase,siegeBarrel,falcon,beamTower,
   transport,submarine,carrier,
   shipyard:dock,lab,superweapon:strategic,flak,bunker:fort,bunkerGun:fortGun,depot:service,
-  sniper:crew('sniper'),heavy:crew('heavy'),commando:crew('commando'),
+  mortar:crew('mortar'),heavy:crew('heavy'),commando:crew('commando'),
   mcv:fieldCar,mcvGun:fieldGun,assault:(m,t)=>tracked(m,t,true,true),assaultGun:lance,
   aa:(m,t)=>scout(m,t,true),aaGun:mobileFlak,fighter,arrayPanel,
   hq:headquarters,power,refinery,factory,barracks,radar,airfield,wall,turret,dish,relay,
@@ -3874,7 +3896,7 @@ for(const type of ships){
   models[type+'Gun']=(m,t)=>navalGun(m,t,type)
   mounts[type]=type+'Gun'
 }
-const infantryTypes=new Set(['engineer','sharpshooter','para','radTrooper','grenadier','saboteur','rifle','rocket','sniper','heavy','commando'])
+const infantryTypes=new Set(['engineer','sharpshooter','para','radTrooper','saboteur','rifle','rocket','mortar','heavy','commando'])
 const fixedSeat=type=>type==='turret'||type==='flak'
 const rotating=type=>type==='dish'||type==='arrayPanel'
 const cache=new Map()
@@ -3904,6 +3926,7 @@ const defaultFaction=color=>color==='#ef5540'?'soviet':'allies'
 const expansion=new Set(MINIATURES.slice(16,32).flatMap(type=>mounts[type]?[type,mounts[type]]:[type]))
 const packFor=(color,faction,type='')=>{
   const skin=color==='#c68bff'?'-violet':color==='#5ee24b'?'-team':faction!==defaultFaction(color)?'-mirror':''
+  if(type==='teslaTank')return '-tesla'
   if(fleet.has(type))return skin+'-fleet'
   return skin+(skin&&faction==='allies'?'-allies':'')+(expansion.has(type)?'-extra':'')
 }
@@ -3919,6 +3942,7 @@ export function prepareModels(colors,factions){
     used.add(pack+'-extra')
     used.add(packFor(color,faction,'transport'))
   }
+  if(factions.includes('soviet'))used.add('-tesla')
   guides.clear()
   repainted.clear()
   paintPixels=0
@@ -3944,6 +3968,8 @@ function poseKey(type,color,idx,pose,faction){
   // Earlier atlases contain the two-tile bunker and its longer barrels.
   if(type==='bunkerGun')type+='-1x1'
   if(landmarks[type]||infantryTypes.has(type))type+='-field'
+  // The Soviet mortar team was baked under a legacy atlas key in v10.
+  if(type==='mortar-field')type='sniper-field'
   return faction+'/'+type+'/'+color+'/'+idx+'/'+pose+'/10'
 }
 
@@ -4059,9 +4085,9 @@ function sprite(type,color,angle=0,pose=0,faction=defaultFaction(color)){
 // Omit unplayable faction/equipment combinations from the texture sheets.
 // Nonstandard previews can still render their meshes via the procedural path.
 const nationalMeshes={
-  sharpshooter:'allies',para:'allies',grenadier:'allies',falcon:'allies',siegeGun:'allies',siegeBarrel:'allies',
+  sharpshooter:'allies',para:'allies',falcon:'allies',siegeGun:'allies',siegeBarrel:'allies',
   tankHunter:'allies',tankHunterGun:'allies',beamTower:'allies',radTrooper:'soviet',saboteur:'soviet',
-  blastCar:'soviet',blastTank:'soviet'
+  blastCar:'soviet',teslaTank:'soviet',mortar:'soviet'
 }
 export function forEachModelFrame(write,group=''){
   for(const type of Object.keys(models)){
@@ -4244,6 +4270,16 @@ function effects(g,frame,color,t,icon,lean) {
         g.fillStyle=h>.5?'#ee5904':'#fff084'
         g.fillRect(Math.sin(i*475)*12-h*6,-h*24,1.5,2.1)
       }
+    } else if(kind==='inductor'){
+      const charge=icon?.94:.62+.21*Math.cos(t*5)
+      plume(g,0,1,13,'#2872ff',charge*.55)
+      plume(g,0,0,6,'#8aedff',charge)
+      circle(g,0,0,1.45,'#f4ffff')
+      const phase=t*1.42
+      if(icon||phase%1<.27){
+        const [u,v]=arg[icon?1:Math.floor(phase)%2]
+        if(Math.abs(u-x)>7)discharge(g,t,0,0,u-x,v-y,.24,6)
+      }
     } else if(kind==='corona'&&!icon&&t){
       const a=Math.floor(t*4)*2.47
       if(t*4%1<.54)discharge(g,t,0,0,Math.cos(a)*arg,4+Math.sin(a)*arg*.45,.52,3)
@@ -4346,7 +4382,7 @@ export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky
     }
     ctx.restore()
   }
-  if(moving&&!vessel&&!lowDetail&&(gun||type==='harvester'||type==='transport')){
+  if(moving&&!vessel&&!lowDetail&&(gun||type==='teslaTank'||type==='harvester'||type==='transport')){
     const dx=Math.cos(angle),dy=Math.sin(angle)
     for(let i=0;i<5;i++){
       const age=(time*1.7+i/5)%1
@@ -4360,7 +4396,7 @@ export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky
       }
     }
   }
-  const bounceMove=!lowDetail&&moving&&(soldier||gun||type==='harvester'||fleet.has(type))
+  const bounceMove=!lowDetail&&moving&&(soldier||gun||type==='teslaTank'||type==='harvester'||fleet.has(type))
   if(submerged){
     ctx.save()
     ctx.globalAlpha*=.52
@@ -4375,7 +4411,7 @@ export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky
     const bounce=vessel?.7*Math.sin(time*5):soldier?1.7*Math.abs(Math.sin(time*8*Math.PI)):.76*Math.sin(time*39)
     ctx.translate(0,-bounce)
   }
-  render(ctx,s,type,e.offline?0:time,color,false,lowDetail,faction)
+  render(ctx,s,type,e.offline?0:time,color,false,lowDetail||type==='teslaTank'&&(sky?.lean||e.disabledUntil>t),faction)
   if(type==='superweapon'&&!lowDetail&&!e.offline&&!(e.disabledUntil>t)){
     chargeLights(ctx,time,faction,e.chargeRatio)
   }
@@ -4423,9 +4459,9 @@ export function drawIcon(ctx,type,x,y,w,h,color='#28c8db',faction=defaultFaction
 }
 
 // End of the weapon barrel in projected canvas units relative to entity origin.
-const altTips={arty:[18,39],sniper:[17,38,4],heavy:[27,21,4],commando:[23,21,3],
+const altTips={arty:[18,39],mortar:[17,38,4],heavy:[27,21,4],commando:[23,21,3],
   turret:[0,61],flak:[26,47],bunker:[22,26],assault:[33,36],aa:[25,40],cruiser:[38,30]}
-const tips={siegeGun:[74,72],grenadier:[24,30,3],radTrooper:[25,20,4],para:[19,21,3],sharpshooter:[39,22,3],falcon:[20,67],submarine:[31,3],transport:[12,18],carrier:[5,22],harvester:[14,31],sniper:[32,22,3],heavy:[30,21,3],commando:[20,21,5],fighter:[18,67],mcv:[20,36],
+const tips={siegeGun:[74,72],teslaTank:[0,52.5],radTrooper:[25,20,4],para:[19,21,3],sharpshooter:[39,22,3],falcon:[20,67],submarine:[31,3],transport:[12,18],carrier:[5,22],harvester:[14,31],mortar:[32,22,3],heavy:[30,21,3],commando:[20,21,5],fighter:[18,67],mcv:[20,36],
   tankHunter:[52,24.4],beamTower:[0,lensHeight],flak:[21,52],bunker:[23,26],assault:[16,40],aa:[16,42],cutter:[20,18],destroyer:[17,34],cruiser:[16,40],tank:[37,24], arty:[39,40], rifle:[19,21,3], rocket:[21,25,5], scout:[21,24], heli:[24,46],turret:[31,29]}
 export function muzzle(type,angle=0,soviet=false) {
   const [r,h,y=0]=soviet&&altTips[type]||tips[type]||[0,18]

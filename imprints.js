@@ -2,7 +2,7 @@
 // this layer; the map, movement costs and network state remain untouched.
 import {DEFS} from './sim.js'
 
-const weights={tank:1,assault:1.14,arty:1,tankHunter:1.05,blastTank:1.05,harvester:1.04,aa:.85,mcv:1.19}
+const weights={tank:1,assault:1.14,arty:1,tankHunter:1.05,teslaTank:1.05,harvester:1.04,aa:.85,mcv:1.19}
 const ground=new Set(['grass','road','sand'])
 const pitch=10, directions=32
 let tread

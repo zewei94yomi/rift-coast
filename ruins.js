@@ -6,7 +6,7 @@ import {puff} from './atmosphere.js'
 
 const tau=Math.PI*2
 const sat=x=>Math.max(0,Math.min(1,x))
-const tracked=new Set(['tank','tankHunter','assault','arty','blastTank'])
+const tracked=new Set(['tank','tankHunter','assault','arty','teslaTank'])
 const states=new WeakMap()
 // Packed sprite frames can live for the whole match. Bound this derivative
 // cache explicitly, especially on nine-seat maps with many paint schemes.

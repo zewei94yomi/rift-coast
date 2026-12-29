@@ -1,3 +1,4 @@
+import {observedEvent} from './vision.js'
 import {dressSupport} from './payloads.js'
 import {supportRate,secondsTo,supportTip,stationTip} from './support-clock.js'
 import {portrait} from './portraits.js'
@@ -5,7 +6,7 @@ import {contact} from './contact.js'
 import {updateMission} from './missions.js'
 import {missionHud} from './story.js'
 import {COUNTRIES,allowedSpecial,countryOf} from './countries.js'
-import {acceptsTarget,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, canProduce, step, command, visible, SUPPORT, canSupport, defFor, productionRate, queueFor, side, allied, expansionSite, superFor} from './sim.js'
+import {acceptsTarget,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, canProduce, step, command, SUPPORT, canSupport, defFor, productionRate, queueFor, side, allied, expansionSite, superFor} from './sim.js'
 import {MINIATURES,drawIcon} from './sprites.js'
 import {icon, button} from './icons.js'
 import {teamColors,teamName,slotName} from './livery.js'
@@ -41,8 +42,8 @@ const vehicle=t=>DEFS[t]?.producer==='factory'
 export const types={
   build:['power','barracks','refinery','factory','radar','airfield','shipyard','depot','lab'],
   defense:DEFENSE,
-  unit:['rifle','rocket','sniper','heavy','commando','engineer','sharpshooter','para','radTrooper','grenadier','saboteur'],
-  vehicle:['scout','tank','harvester','mcv','assault','aa','arty','heli','fighter','falcon','blastCar','blastTank','tankHunter'],
+  unit:['rifle','rocket','mortar','heavy','commando','engineer','sharpshooter','para','radTrooper','saboteur'],
+  vehicle:['scout','tank','harvester','mcv','assault','aa','arty','heli','fighter','falcon','blastCar','teslaTank','tankHunter'],
   navy:['cutter','destroyer','cruiser','transport','submarine','carrier']
 }
 const queueNames={build:'建造',defense:'防御',unit:'步兵',vehicle:'载具',navy:'海军'}
@@ -99,7 +100,7 @@ export class Battle {
     const nation=COUNTRIES[this.country]
     label($('nation'),nation.name)
     const national=$('nation').closest('button')
-    national.title=nation.name+' · 定位'+nation.title+(nation.troop?' · 点按切换':' · 需要'+nation.tech)
+    national.title=nation.name+' · 定位'+nation.title+' · 需要'+nation.tech
     national.setAttribute('aria-label',national.title)
     $('match').dataset.country=this.country
     this.super=superFor(g,player)
@@ -118,6 +119,7 @@ export class Battle {
     this.canPing=this.hasPartner&&!g.eliminated[player]
     this.land=isLand(g.seed)
     this.catalogues=Object.fromEntries(Object.entries(types).map(([tab,list])=>[tab,list.filter(t=>
+      (!g.mission?.supply||t!=='harvester'&&t!=='refinery')&&
       (g.superWeapons!==false||t!=='superweapon')&&allowedSpecial(this.country,t)&&(!DEFS[t].faction||DEFS[t].faction===this.faction)&&(!this.land||t!=='shipyard'&&!DEFS[t].naval))]))
     this.tabs=Object.keys(types).filter(tab=>this.catalogues[tab].length)
     $('tabs').querySelector('[data-value=navy]').hidden=this.land
@@ -148,6 +150,7 @@ export class Battle {
   }
   snapshot(g){
     this.g=g
+    if(g.exploration)this.world.fog.update(g)
     // A burst of cancellation taps may precede the next LAN snapshot.
     for(const [id,{queue,until}] of this.refunding){
       if(!this.me[queue+'Queue'].some(i=>i.id===id)||until<performance.now())this.refunding.delete(id)
@@ -658,7 +661,7 @@ export class Battle {
       }).join('')+(this.canPing?button('ping','标记','rally'):'')
     }
     this.chartMap??=new Minimap($('theatre'),this.g.seed)
-    this.chartMap.draw(this.g,this.player,this.world.view,this.selected)
+    this.chartMap.draw(this.g,this.player,this.world.view,this.selected,null,this.world.fog)
   }
 
   button(key,value){
@@ -668,9 +671,7 @@ export class Battle {
     switch(key){
       case 'national':{
         const nation=COUNTRIES[this.country]
-        const next=nation.troop&&this.tab===tabFor(nation.special)
-        const special=next?nation.troop:nation.special
-        const tech=next?nation.troopTech:nation.tech
+        const {special,tech}=nation
         this.openTab(tabFor(special))
         const card=this.cards.find(el=>el.dataset.value===special)
         if(!card)return
@@ -680,7 +681,7 @@ export class Battle {
         grid.scrollTop+=card.getBoundingClientRect().top-grid.getBoundingClientRect().top-(grid.clientHeight-card.offsetHeight)/2
         card.classList.add('national-focus')
         setTimeout(()=>card.classList.remove('national-focus'),2600)
-        const hint=nation.troop?' · 再点国名查看'+(next?'巨炮':'掷弹兵'):this.country==='usa'?'，选机场可呼叫伞降':''
+        const hint=this.country==='usa'?'，选机场可呼叫伞降':''
         this.toast(nation.name+' · '+this.def(special).name+' · 需要'+tech+hint,3400)
         return
       }
@@ -1462,7 +1463,7 @@ export class Battle {
         this.toast(superFor(g,e.owner).name+'命中 · '+(g.factions[e.owner]==='soviet'?'冲击波扩散':'目标武器瘫痪 8 秒'))
         continue
       }
-      if(!mine&&!visible(g,this.player,e.x,e.y)&&(e.tx==null||!visible(g,this.player,e.tx,e.ty)))continue
+      if(!observedEvent(g,this.player,e))continue
       if(mine&&e.kind==='restored'){sound('deploy');this.toast(e.type==='bridge'?'桥梁修复 · 恢复通行':'工程师已修复建筑')}
       if(e.kind==='collapse')this.toast('桥梁已断 · 派工程师抢修')
       if(mine&&e.kind==='dropBlocked')this.toast('空投区被封锁，已退还支援能量')
@@ -1488,7 +1489,7 @@ export class Battle {
         respond(this.faction,e.type,this.def(e.type).name,'select',true)
         sound('ready')
       }
-      if(e.kind==='shot'&&!friend&&!this.alarm&&t-this.lastAlarm>14){
+      if((e.kind==='shot'||e.kind==='incoming')&&!friend&&!this.alarm&&t-this.lastAlarm>14){
         const base=DEFS[e.targetType]?.kind==='building'
         this.lastAlarm=t
         this.warn({x:e.tx,y:e.ty},base?'基地遇袭':'前线交火',4)
@@ -1560,8 +1561,8 @@ export class Battle {
     if(!$('detachments').hidden&&(ms>this.branchesUntil||this.mode||this.place))$('detachments').hidden=true
     if(ms-this.lastHUD>=(this.interacting?175:100)||this.lastHUD<0){
       const aim=this.mode==='super'?(this.aim||(this.pointer?w.from(this.pointer):null)):null
-      if(!$('chart').hidden)this.chartMap.draw(this.g,this.player,w.view,this.selected,aim,w.explored)
-      if(!$('match').classList.contains('fold'))this.mini.draw(this.g,this.player,w.view,this.selected,aim,w.explored)
+      if(!$('chart').hidden)this.chartMap.draw(this.g,this.player,w.view,this.selected,aim,w.fog)
+      if(!$('match').classList.contains('fold'))this.mini.draw(this.g,this.player,w.view,this.selected,aim,w.fog)
       this.hud()
       if(this.g.mission)missionHud(this)
       this.lastHUD=ms
