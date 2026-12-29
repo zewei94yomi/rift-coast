@@ -1,3 +1,5 @@
+import {skyAt,skyLight,nightLights,weatherVeil} from './weather.js'
+import {Imprints} from './imprints.js'
 import {puff} from './atmosphere.js'
 import {incoming,strikeRing} from './designator.js'
 import {storm} from './lightning.js'
@@ -9,7 +11,7 @@ import {drawEntity,drawBeacon,muzzle,prepareModels} from './sprites.js'
 import {Terrain} from './terrain.js'
 import {facing} from './map.js'
 import {bridgeSpans, terrainTarget} from './demolition.js'
-import {settings,combatSound} from './audio.js'
+import {settings,combatSound,windSound} from './audio.js'
 import {ruin,ruinFloor} from './ruins.js'
 import {ordnance} from './ordnance.js'
 import {thrust,bombing,fallingAircraft} from './airpower.js'
@@ -104,29 +106,6 @@ function dust(c,p,age,r,low){
     const a=tau*i/n,dx=r*(.5+.54*Math.sqrt(age))*(.93+.1*Math.sin(i*55))
     stamp(c,'dust',p.x+Math.cos(a)*dx,p.y+Math.sin(a)*dx*.5-age*19,8+age*r*.21,.79*(1-age))
   }
-}
-// Short twin impressions stay in place as tracked vehicles turn. The age
-// buckets allow one stroke per shade, independent of the number of tanks.
-function tracks(c,list,t,show){
-  let bucket=-1
-  c.save()
-  c.lineWidth=4
-  c.strokeStyle='#3a2a13'
-  for(const s of list){
-    if(!show(s,36))continue
-    const age=Math.floor(t-s.time)
-    if(age!==bucket){
-      if(bucket>=0)c.stroke()
-      c.beginPath();bucket=age
-      c.globalAlpha=.16-.03*age
-    }
-    for(const dir of [-1,1]){
-      const x=s.x+dir*s.sideX,y=s.y+dir*s.sideY
-      c.moveTo(x,y);c.lineTo(x+s.dx,y+s.dy)
-    }
-  }
-  if(bucket>=0)c.stroke()
-  c.restore()
 }
 function burst(c,p,r,age,id,low){
   if(age<0||age>=1)return
@@ -286,12 +265,12 @@ function wreck(c,e,t,low){
   const {x,y}=e.p
   const ground=e.kind==='barrage',r=ground?37:13
   const alpha=clamp((e.duration-t)/2,0,1)
-  stamp(c,'ash',x,y,r*1.35,alpha,r*.68)
+  stamp(c,'ash',x,y,r*1.35,ground?alpha*.16:alpha,r*.68)
   if(!ground)return
   c.save()
   c.translate(x,y);c.globalAlpha=alpha
   for(let i=0;i<(low?4:9);i++){
-    const a=i*2.4+e.id,dist=r*(.36+.52*Math.sin(i*5.2))
+    const a=i*2.4+e.id,dist=r*(.64+.32*Math.sin(i*4.6+e.id))
     const px=Math.cos(a)*dist,py=Math.sin(a)*dist*.5,size=r*(.03+(i%4)*.022)
     c.fillStyle=i%2?'#302f2e':'#181e22';c.fillRect(px,py,size*1.8,size)
     c.fillStyle='#76604e';c.fillRect(px,py,size,1.5)
@@ -473,10 +452,10 @@ export class World {
     this.waterAt=(x,y)=>this.terrain.map[Math.floor(x)+this.size*Math.floor(y)]==='water'
     this.budget=0
     this.throttle=false
-    this.tracks=[]
     this.shells=new Map()
     this.recoil=new Map()
     this.coarse=!!window.matchMedia?.('(pointer:coarse)').matches
+    this.imprints=new Imprints(this.coarse)
     this.marks=[]
     this.drawn=[]
     this.history=new Map()
@@ -591,27 +570,20 @@ export class World {
       this.elapsed=0
       this.alive=b.send?g.entities:g.entities.filter(e=>spottedBy(g,this.owner,e))
       const present=new Set()
-      this.tracks=this.tracks.filter(s=>g.time-s.time<5)
       for(const e of this.alive){
         if(building(e))continue
         present.add(e.id)
         const prev=this.history.get(e.id)
         // Snap after a jump, e.g. a long disconnect or visual contact regained.
         const smooth=prev&&Math.abs(prev.x-e.x)+Math.abs(prev.y-e.y)<2
-        if(smooth&&e.moving&&(['tank','tankHunter','arty','harvester','assault','aa','blastTank','blastCar'].includes(e.type))){
-          const a=project(prev),pos=project(e),dx=pos.x-a.x,dy=pos.y-a.y,len=Math.hypot(dx,2*dy)
-          if(len>1&&len<40&&this.terrain.map[Math.floor(e.x)+this.size*Math.floor(e.y)]!=='bridge'){
-            const offset=14/len
-            this.tracks.push({...a,time:g.time,dx,dy,sideX:-2*dy*offset,sideY:dx*.5*offset})
-          }
-        }
+        if(smooth&&e.moving)this.imprints.travel(e,prev,g.time,this.terrain)
         this.history.set(e.id,{
           fromX:smooth?prev.fromX+(prev.x-prev.fromX)*blend:e.x,
           fromY:smooth?prev.fromY+(prev.y-prev.fromY)*blend:e.y,
-          x:e.x,y:e.y
+          x:e.x,y:e.y,gap:smooth?prev.gap:null,odd:smooth?prev.odd:null
         })
       }
-      if(this.tracks.length>320)this.tracks.splice(0,this.tracks.length-320)
+      this.imprints.trim(g.time)
       for(const id of this.history.keys())if(!present.has(id))this.history.delete(id)
       for(const [id,t] of this.recoil)if(g.time-t>.3)this.recoil.delete(id)
       // The strike marker expires on the first impact. Keep the remaining
@@ -653,6 +625,7 @@ export class World {
         if(e.kind==='shot')this.recoil.set(e.source,e.time)
         if(e.kind==='barrage'||e.kind==='explosion'||e.kind==='super'||e.kind==='intercept')item.water=this.waterAt(e.x,e.y)
         this.stage.add(item)
+        this.imprints.hit(item,this.terrain)
         this.effects.push(item)
       }
       // Bound work even when many units are firing simultaneously.
@@ -829,7 +802,7 @@ export class World {
     const c=this.c,z=this.zoom,t=this.time
     const {x,y}=project(e),d=defFor(b.g,e.owner,e.type),sel=b.selected.has(e.id)
     c.save()
-    if(d.naval)this.terrain.clipUnderBridges?.(c)
+    if(d.naval)this.terrain.clipUnderBridges?.(c,this.view)
     c.translate(x,y)
     if(sel||b.hover===e.id){
       const friendly=friendlyTo(e.owner,this.owner,b.g)
@@ -857,7 +830,7 @@ export class World {
     if(e.type==='submarine')model={...model,dived:!(e.revealedUntil>t)}
     if(e.type==='transport')model={...model,ashore:!['water','bridge'].includes(this.terrain.map[Math.floor(e.x)+Math.floor(e.y)*this.size])}
     if(d.flying)thrust(c,e,t,b.g.factions[e.owner]==='soviet',low,b.reduced)
-    drawEntity(c,model,t,this.teams[e.owner],low,b.g.factions[e.owner])
+    drawEntity(c,model,t,this.teams[e.owner],low,b.g.factions[e.owner],this.sky)
     if(!low&&!b.reduced&&(e.repairing||e.servicedUntil>t)){
       const f=(t*2.34+e.id*.43)%1
       const u=d.size*16*Math.sin(e.id+t*1.87),v=-d.size*12+7*Math.cos(t*3.47)
@@ -968,8 +941,11 @@ export class World {
       }
       if(force>.02)c.translate(Math.sin(phase*.67)*force/z,-Math.cos(phase)*force/z)
     }
-    this.terrain.draw(c,v,t,g.ores,this.alive,low)
-    if(z>.4&&this.tracks.length)tracks(c,this.tracks,t,show)
+    const sky=skyAt(g.seed,t,settings.weather,b.reduced,z)
+    this.sky=sky
+    this.terrain.draw(c,v,t,g.ores,this.alive,low,sky)
+    this.imprints.draw(c,t,this.terrain,show,sky,low)
+    windSound(sky)
     const fx=this.effects.filter(e=>show(e.p,e.kind==='super'?Math.max(540,e.radius*40*rt2):196)||(e.end&&
       (show(e.end)||Math.max(e.p.x,e.end.x)>=v.left&&Math.min(e.p.x,e.end.x)<=v.right&&
       Math.max(e.p.y,e.end.y)>=v.top&&Math.min(e.p.y,e.end.y)<=v.bottom+150)))
@@ -983,6 +959,7 @@ export class World {
     const sparse=low||bursts>(this.coarse?7:15)||shots>(this.coarse?22:40)
     for(const e of fx)if(e.kind==='explosion'||e.kind==='barrage')wreck(c,e,t-e.time,sparse)
     else if(e.kind==='super'&&e.red&&!e.water)stamp(c,'ash',e.p.x,e.p.y,170,Math.max(0,1-(t-e.time)/4),85)
+    skyLight(c,v,sky,low)
     this.fogOfWar(g)
     for(const field of g.radiation||[]){
       const p=project(field),r=field.radius*40*rt2
@@ -1054,6 +1031,8 @@ export class World {
       drawEntity(c,plane,t,this.teams[f.owner],low,g.factions[f.owner])
       c.restore()
     }
+    nightLights(c,v,sky,list,DEFS,t,low)
+    weatherVeil(c,v,sky,low,this.coarse)
     // Batch particles before bars and command feedback, so health and orders
     // are readable even during the seven impacts of a support strike.
     for(const shells of this.shells.values())for(const s of shells)if(show(s,430))fallingShell(c,s,s.time-t,low,b.reduced)
@@ -1141,24 +1120,6 @@ export class World {
       }
     }
     c.restore()
-    if(g.mission&&!low&&!b.reduced){
-      const snow=['moscow','ardennes'].includes(g.mission.id)
-      const ash=['stalingrad','berlin','dunkirk'].includes(g.mission.id)
-      if(snow||ash){
-        c.save()
-        c.fillStyle=snow?'#ebfbff':'#ffb168'
-        const speed=snow?44:-18
-        const n=Math.min(165,Math.ceil(this.w*this.h/7200))
-        for(let i=0;i<n;i++){
-          const depth=.6+(i%7)*.17
-          const x=(this.w+i*257+(18*t+Math.sin(t*.86+i)*11)*depth)%this.w
-          const y=((this.h+i*233+speed*t*depth)%this.h+this.h)%this.h
-          c.globalAlpha=.28+.17*Math.sin(t*2+i*1.36)
-          c.fillRect(x,y,depth,depth*1.5)
-        }
-        c.restore()
-      }
-    }
     if(b.box){
       const {a,p}=b.box
       c.fillStyle='#6af3dd26';c.strokeStyle='#b1ffdb';c.lineWidth=1.5

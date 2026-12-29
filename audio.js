@@ -6,7 +6,7 @@ let context,sfx,combat,music,voice,track,active=false,transmission
 const samples={},played={},recent={}
 export const edgeSpeedRange={min:1.5,max:3.5,step:.1,initial:2.5}
 export const settings={music:26,effects:62,voice:78,mute:false,speed:1.5,bars:false,damageNumbers:false,edge:true,edgeSpeed:edgeSpeedRange.initial,
-  touchSpeed:1,touchInertia:1}
+  touchSpeed:1,touchInertia:1,weather:'auto'}
 try {
   const saved=JSON.parse(localStorage.getItem('rift.preferences'))
   Object.assign(settings,saved)
@@ -37,6 +37,7 @@ export function updateAudio(){
 }
 export function musicOn(enabled){
   active=enabled
+  if(!enabled)stopWind()
   if(!enabled||!samples.battle){
     if(track){track.stop();track=null}
   }else if(!track){
@@ -196,6 +197,7 @@ function sweepBuffer(key){
 }
 export function stopCombat(){
   combat?.stop()
+  stopWind()
 }
 export function combatSound(cue,pan=0,distance=0,speed=settings.speed){
   if(!combat||settings.mute||!settings.effects||document.hidden||context.state!=='running')return false
@@ -290,3 +292,43 @@ export function storySound(weather,line=null,inPlay=false){
   if(line!=null)start('west'+line,voice,.91)
 }
 
+// One low-level, band-limited wind bed, generated once on demand. Automating
+// the tail to silence also covers paused campaigns where no frames arrive.
+let breeze,airBuffer,windNext=0
+function stopWind(){
+  if(!breeze)return
+  breeze.gain.gain.setTargetAtTime(0,context.currentTime,.04)
+  breeze.source.stop(context.currentTime+.2)
+  breeze=null;windNext=0
+}
+export function windSound(w){
+  if(!active||!context||context.state!=='running'||settings.mute||!settings.effects||document.hidden||w.lean||w.squall<.07){
+    if(breeze)stopWind()
+    return
+  }
+  const time=context.currentTime
+  if(time<windNext)return
+  windNext=time+.16
+  if(!breeze){
+    if(!airBuffer){
+      airBuffer=context.createBuffer(1,48000,16000)
+      const samples=airBuffer.getChannelData(0)
+      let a=0,b=0
+      for(let i=0;i<samples.length;i++){
+        const x=Math.random()*2-1
+        a+=.11*(x-a);b+=.036*(a-b)
+        samples[i]=(a-b+.19*x)*Math.min(1,i/250,(47999-i)/250)
+      }
+    }
+    const source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain()
+    source.buffer=airBuffer;source.loop=true;source.connect(filter);filter.connect(gain);gain.connect(sfx)
+    filter.type='lowpass';gain.gain.value=0;source.start()
+    breeze={source,filter,gain}
+  }
+  const {source,filter,gain}=breeze
+  source.playbackRate.setTargetAtTime(.81+w.wind*.25,time,.24)
+  filter.frequency.setTargetAtTime(480+3700*w.wet+350*w.wind,time,.21)
+  gain.gain.cancelScheduledValues(time)
+  gain.gain.setTargetAtTime(w.squall*(.066+.06*w.wind),time,.16)
+  gain.gain.setTargetAtTime(0,time+.26,.11)
+}

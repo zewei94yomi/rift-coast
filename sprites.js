@@ -4301,7 +4301,7 @@ function render(g,frame,type,t,color,icon,lean=false,faction=defaultFaction(colo
   if(frame.fx.length)effects(g,frame,color,t,icon,lean)
 }
 
-export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction) {
+export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky) {
   const {type,angle=0,turretAngle=angle,id=0,moving,cargo,recoil=0}=e
   faction??=defaultFaction(color)
   if(!Object.hasOwn(models,type))return
@@ -4352,7 +4352,12 @@ export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction) {
       const age=(time*1.7+i/5)%1
       const back=16+age*31,side=i%2?10:-10
       const [x,y]=project(-dx*back-dy*side,-dy*back+dx*side,age*8)
-      plume(ctx,x,y,6+age*9,'#e2c99b',.44*(1-age))
+      const spray=sky?.wet||0
+      plume(ctx,x,y,6+age*9,sky?.snow?'#e6f6ff':spray>.51?'#aeb6bb':'#e2c99b',(.44-spray*.24)*(1-age))
+      if(spray>.36&&!sky.lean){
+        ctx.fillStyle='#d3eaff66'
+        ctx.fillRect(x+side*age,y-14*age*(1-age),1.65,1.1)
+      }
     }
   }
   const bounceMove=!lowDetail&&moving&&(soldier||gun||type==='harvester'||fleet.has(type))

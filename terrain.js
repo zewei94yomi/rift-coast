@@ -1,6 +1,7 @@
 // The continuous height and soil fields follow the collision grid. The ground
 // is baked once, at a bounded resolution. Trees, ore and water remain independent.
 import {campaignMap, sizeFor, createMap, createOrePillars, roadsFor} from './map.js'
+import {finishBridge,Waterways,paintShore} from './waterways.js'
 import {DEFS} from './sim.js'
 import {bridgeSpans, terrainMap} from './demolition.js'
 
@@ -177,6 +178,7 @@ function ground(map,rand,seed,routes) {
   g.beginPath();g.moveTo(0,h/2);g.lineTo(w/2,0);g.lineTo(w,h/2);g.lineTo(w/2,h)
   g.closePath();g.clip()
   g.translate(w/2,0); g.scale(density/80,density/80)
+  paintShore(g,map,N,seed,theme)
   // Wisps of longer grass, low scrub and occasional beds of pebbles.
   for(let i=0;i<34;i++) {
     const brush=surface(100,54)
@@ -199,9 +201,9 @@ function ground(map,rand,seed,routes) {
       }
     }
   }
-  roads(g,rand,routes,desert,N,bridgeSpans(seed),!!campaignMap(seed))
+  const paths=roads(g,rand,routes,desert,N,bridgeSpans(seed),!!campaignMap(seed))
   if(campaignMap(seed))fieldMarks(g,map,seed)
-  shelling(g,map,seed)
+  const scorch=shelling(g,map,seed)
   // A shaded map boundary remains readable when zoomed all the way out.
   g.transform(40,20,-40,20,0,0)
   for(let i=0;i<4;i++){
@@ -215,7 +217,7 @@ function ground(map,rand,seed,routes) {
   g.strokeStyle=dark;g.lineWidth=2
   g.beginPath();g.moveTo(0,h/2);g.lineTo(w/2,0);g.lineTo(w,h/2);g.lineTo(w/2,h)
   g.closePath();g.stroke()
-  return g.canvas
+  return {base:g.canvas,scorch,paths}
 }
 
 // Packed earth shoulders and parallel wheel ruts along the road network.
@@ -292,6 +294,7 @@ function roads(g,rand,routes,desert,N,spans,campaign) {
     g.restore()
   }
   g.restore()
+  return paths
 }
 
 // Earth thrown out of a shell hole is brightest on its north-west edge.
@@ -448,7 +451,6 @@ function shelling(g,map,seed){
     mark(u,v,k)
     mark(N-u,N-v,k)
   }
-  for(const stamp of stamps)stamp.width=1
   // Old caterpillar tracks. Both treads follow the same wandering heading.
   g.save()
   g.transform(40,20,-40,20,0,0)
@@ -472,6 +474,7 @@ function shelling(g,map,seed){
     treads(N-x,N-y-delta,a+Math.PI,66)
   }
   g.restore()
+  return stamps
 }
 
 function bridge(g,x,y,length,seed) {
@@ -481,7 +484,7 @@ function bridge(g,x,y,length,seed) {
   const p=(a,b,h=0)=>[40*(a-b),20*(a+b)-h]
   const quad=(c,a,b,w,d,h)=>polygon(g,c,[...p(a,b,h),...p(a+w,b,h),...p(a+w,b+d,h),...p(a,b+d,h)])
   const girder=(c,w,a,b,z,u,v,h)=>line(g,c,w,...p(a,b,z),...p(u,v,h))
-  quad('#101f2d78',-.8,-.15,2.25,length,-4)
+  quad('#101f2d48',-.8,.43,2.2,length-.86,-4)
   // Bridge piers, cross braces and reflected highlights below deck level.
   for(let k=1;k<length;k+=2){
     const [u,v]=p(.86,k,-10)
@@ -635,43 +638,56 @@ function sprite(draw,rand,variant) {
   draw(g,rand,variant)
   return g.canvas
 }
-function needle(g,r,j) {
-  const height=47+r()*34,lean=(r()-.5)*8,wide=height*(.18+r()*.1)
+// Layered whorls of spruce boughs. Each branch has a sunlit crest,
+// shadowed hanging needles and, on alpine maps, a broken mantle of snow.
+function needle(g,r,j,snow) {
+  const h=50+r()*38,lean=(r()-.5)*13,wide=h*(.18+r()*.13)
   const p=[
-    ['#122321','#21362c','#314b38','#465d3d','#657348','#93935d'],
-    ['#112326','#1c332f','#2a4137','#405645','#556d55','#839774'],
-    ['#202322','#2c3529','#3d482e','#535937','#747844','#9f9e5e']
+    ['#0c1b17','#112219','#1c3227','#324d30','#546642','#878956','#b3aa70'],
+    ['#0a171a','#112325','#16312c','#294337','#3e6048','#6a8663','#8fa773'],
+    ['#131a17','#19251d','#293021','#415131','#6a703a','#958f54','#b3a16a']
   ][j%3]
-  oval(g,'#10181265',0,0,17,6)
-  polygon(g,'#0b190f52',[-7,-3,4,-10,height*.83,7,6,8])
-  line(g,'#261e15',5,0,0,lean,-height*.8)
-  line(g,'#806649',1.1,-1,0,lean-1,-height*.8)
-  line(g,'#373422',2,lean*.5,-height*.5,lean,-height)
-  // Ragged branchlets keep dark gaps even when the crown is tightly packed.
-  for(let k=0;k<14;k++) {
-    const u=k/14, rootX=lean*(.23+.73*u),rootY=-height*(.26+.7*u)
-    for(const side of [1,-1]){
-      const length=wide*(1.17-u)*(.7+r()*.47)
-      const tipX=rootX+side*length,tipY=rootY+length*(.34+r()*.29)
-      line(g,p[0],2,rootX,rootY,tipX,tipY)
-      const curtain=[]
-      for(let i=0;i<14;i++){
-        const a=i/14
-        curtain.push(mix(tipX,rootX,a),mix(tipY,rootY,a)+r()*7)
-      }
-      polygon(g,p[1], [rootX,rootY-3,tipX+side*3,tipY,...curtain])
-      for(let i=0;i<22;i++){
-        const a=r(),cx=mix(tipX,rootX,a)+r()*2-1,cy=mix(tipY,rootY,a)+r()*4-3
-        const c=Math.max(0,Math.min(5,Math.floor(1.1+u*1.8+r()*2.1-(side>0?1:.1))))
-        const dx=side*(.5+r()*4.4),dy=1+r()*5
-        line(g,p[c],1.1+r()*1.4,cx,cy,cx+dx,cy+dy)
-        line(g,p[Math.min(5,c+1)],.8,cx-.7,cy,cx+dx-.7,cy+dy*.55)
+  oval(g,'#10181258',0,0,17,6)
+  for(let k=0;k<15;k++){
+    const d=h*.76*k/15
+    oval(g,'#0b190f29',d,4+d*.06,6,(.6+r()*.4)*(9-7*k/15))
+  }
+  polygon(g,'#241b15',[-3,0,lean-1,-h,lean+1,-h,3,0])
+  line(g,'#826443',1.5,-1.8,0,lean-.7,-h*.94)
+  const branch=(i,angle,back)=>{
+    const t=(i+.76*r())/13,x=lean*t,y=-h*(.26+t*.73)
+    const len=wide*(1.13-t)*(.67+r()*.61)
+    const dx=Math.cos(angle)*len,dy=len*(.33+Math.sin(angle)*.33+r()*.37)
+    const curl=1+r()*3
+    const tier=clamp(.63+t*.27+(dx<0?.16:0)-.3*back)
+    const frost=snow?clamp(.4+.67*t-.27*back+r()*.65-.39):0
+    for(let k=0;k<12;k++){
+      const q=k/12
+      const a=x+dx*q,b=y+q*dy+q*(1-q)*curl
+      const f=(1-q*.64)*(.58+.5*(1-t)),tooth=f*(3.8+r()*6)
+      const tip=a+Math.cos(angle)*tooth*.61+(r()-.5)*2
+      const lit=Math.floor(clamp(q*tier+.04+r()*.3)*4.91)
+      line(g,p[Math.max(0,lit-2)],3.2*f,a,b,tip,b+tooth)
+      line(g,p[lit],2.7*f,a,b-1,tip,b+tooth*.52)
+      line(g,p[lit+1],1.25*f,a,b-2,tip,b+tooth*.21)
+      if(r()<.47)line(g,p[lit+2],1,a-.8,b-.8,tip+.5,b-1.85)
+      if(frost>.1&&r()<frost){
+        const d=.8+frost*2.8*f
+        line(g,'#6d8792',d,a-1,b+1,tip,b+.61)
+        line(g,back?'#92a8af':'#c0d3db',d*.8,a-1,b-1,tip,b+.25)
+        if(dx<0||r()<.4)line(g,'#e7f0ed',1.1,a-1,b-2,tip,b-1.41)
       }
     }
   }
+  for(let i=0;i<13;i++){
+    const a=r()*1.41-.62
+    branch(i,a-1.56,1)
+    branch(i,a,0)
+    branch(i,a+3.14,0)
+    branch(i,a+1.56,0)
+  }
 }
-
-function leaves(g,r,j,shrub=false) {
+function leaves(g,r,j,shrub=false,snow=false) {
   const h=shrub?0:15+r()*10, size=shrub ? 8+r()*7 : 17+r()*8
   const palette=[
     ['#222b1c','#313d21','#445729','#536632','#7f823a','#9b9c5c'],
@@ -691,7 +707,7 @@ function leaves(g,r,j,shrub=false) {
     }
   }
   for(let i=0;i<23;i++) {
-    const a=2.4*i,v=(1-i/25)*.9
+    const a=2.4*i+r()*.45,v=(1-i/25)*(.73+r()*.43)
     const x=Math.cos(a)*size*v,y=-h-size*(.41+i*.045)+Math.sin(a)*size*v*.72
     const rad=size*(.25+r()*.23)
     const c=i<8?0:i<16?1:2
@@ -701,8 +717,9 @@ function leaves(g,r,j,shrub=false) {
       const a=r()*tau,s=rad*Math.sqrt(r())*1.27,dx=Math.cos(a)*s,dy=Math.sin(a)*s
       const hue=Math.min(5,c+Math.round(clamp(.34-(dx+dy)/(rad*2)+r()*.38)*3))
       const w=.8+r()*2.7
-      g.fillStyle=palette[hue]
+      g.fillStyle=snow?['#16282f','#27322f','#51625a','#79908a','#a5b7c3','#d2e1eb'][hue]:palette[hue]
       g.fillRect(x+dx-w*.5,y+dy-rad*.15,w,.8+r()*2)
+      if(!shrub&&r()<.3)line(g,palette[Math.max(0,hue-1)],1,x+dx,y+dy,x+dx+2,y+dy+2)
     }
   }
 }
@@ -721,14 +738,26 @@ function snag(g,r,j){
     line(g,'#594735',w*.36,x-w*.26,y,a-w*.26,b)
     line(g,'#ba9563',.81,a-w*.42,b,a+w*.35,b+1)
   }
-  limb(0,1,lean*.55,-h*.66,7)
-  limb(lean*.55,-h*.62,lean,-h,4)
-  for(let i=0;i<8;i++){
-    const t=.19+i*.082,x=lean*t*.87,y=-h*t,s=i%2?1:-1
-    const a=x+s*(5+r()*10),b=y-r()*9-3
-    limb(x,y,a,b,3)
-    limb(a,b,a+s*r()*10,b-r()*13,1.7)
-    limb(a,b,a-s*r()*4,b-r()*9,1.25)
+  let u=0,v=0
+  for(let i=1;i<=8;i++){
+    const x=lean*i/8+r()*4-2,y=-h*i/8
+    limb(u,v,x,y,8-i*.76)
+    if(i>1&&i<8){
+      const side=i%2?1:-1
+      let a=x,b=y,theta=-r()*1.2-.05
+      for(let f=0;f<4;f++){
+        theta+=r()*1.3-.76
+        const dx=(3+r()*6)*side*Math.cos(theta),dy=6*Math.sin(theta)
+        limb(a,b,a+dx,b+dy,3.7-f*.94)
+        if(f>0){
+          const tx=a+side*(r()*7-1),ty=b-r()*10-3
+          limb(a,b,tx,ty,1.33)
+          if(r()<.58)limb(tx,ty,tx+side*6,ty+r()*5-3,.85)
+        }
+        a+=dx;b+=dy
+      }
+    }
+    u=x;v=y
   }
   if(j%2)limb(-9,4,-17,-15,4)
 }
@@ -759,13 +788,64 @@ function stone(g,r,x,y,w,h,p) {
     line(g,'#131a1763',1,a-w*.12,b+h*.22,a-w*.04,b+h*.36)
   }
 }
-function rocks(g,r,j) {
-  const p=j%2?['#2a2824','#5f5748','#907f68','#b5a58c']:['#283133','#495659','#777e76','#a6a995']
-  oval(g,'#242b245c',5,1,33,12)
-  stone(g,r,-6,-3,19+r()*9,20+r()*18,p)
-  stone(g,r,13,1,10+r()*8,11+r()*14,p)
-  stone(g,r,-15,7,8+r()*4,7+r()*12,p)
-  for(let i=0;i<9;i++) stone(g,r,(r()-.5)*56,5+r()*9,r()*5+2,r()*4+2,p)
+// A small, irregular height field per outcrop. Paint back to front along
+// y so the ledges hide one another. The light follows the actual slope,
+// allowing snow to settle on the shelf and leaving fissures dark.
+function rocks(g,r,j,snow) {
+  const w=88,h=64,field=new Float32Array(w*h),cracks=new Float32Array(w*h)
+  const stoneColor=[[.89,.93,.94],[1,.94,.84],[.92,.94,.88],[.87,.92,1]][j%4]
+  const noise=new Float32Array(4096)
+  for(let k=0;k<4096;k++)noise[k]=r()-.5
+  const n=(x,y)=>{
+    const ix=Math.floor(x),iy=Math.floor(y),i=ix&63,l=(ix+1)&63,b=64*(iy&63),t=64*((iy+1)&63)
+    return mix(mix(noise[i+b],noise[l+b],x-ix),mix(noise[i+t],noise[l+t],x-ix),y-iy)
+  }
+  const tilt=r()*.86-.4,lean=r()*1.6-.8,high=13+r()*14
+  for(let v=1;v<h-1;v++)for(let u=1;u<w-1;u++){
+    const x=u-w/2,y=v-h/2
+    const a=x+tilt*y,b=y-x*.12
+    const large=n(x*.084,y*.079),fine=n(a*.36,b*.23),dust=r()-.5
+    const edge=(a*a/1170+b*b/466)**.63-large*.24-fine*.11
+    if(edge>1.04)continue
+    const s=a*lean*.64+b+large*5+fine*1.4
+    const f=s*(j%2?.073:.044)+1.7,e=(a+lean*.49*b+large*4)*.059+3.24
+    const gap=Math.min(Math.abs(f-Math.round(f)),Math.abs(e-Math.round(e)))
+    const seam=clamp(.83-gap*7+fine*.55)
+    const ridge=high*clamp(1.17-edge*.99+lean*a*.012)+9*large+fine*3.5
+    const z=(ridge-4*seam+4*(f-Math.floor(f)))*(1-.28*seam)+1.4*dust
+    const i=v*w+u
+    field[i]=Math.max(0,z*(clamp(1.92-1.86*edge)+.1))
+    cracks[i]=seam
+  }
+  const mask=surface(w,80),image=mask.createImageData(w,80),p=image.data
+  for(let v=1;v<h-1;v++)for(let u=1;u<w-1;u++){
+    const i=v*w+u,z=field[i]
+    if(z<.8)continue
+    const dx=field[i+1]-field[i-1],dy=field[i+w]-field[i-w]
+    const diffuse=(3+dx+dy*.35)/Math.sqrt(10+dx*dx+dy*dy)
+    const occ=clamp(.59+(4*z-field[i+1]-field[i-1]-field[i-w]-field[i+w])*.063)
+    const light=clamp(.33+.33*diffuse+.4*occ-.31*cracks[i]+n(u*.17,v*.23)*.36)
+    const face=21+light*(61+clamp(z*.056)*85)
+    const snowpack=snow?clamp(6.8-Math.abs(dx)-Math.abs(dy)-6*cracks[i]+n(u*.12,v*.12)*4)*clamp(z*.09):0
+    const top=Math.floor(51+v*.46-z),base=51+v*.46
+    for(let y=Math.max(0,top);y<base;y++){
+      const q=(y*w+u)*4,depth=y-top
+      const vein=depth?clamp(.61+.28*n(u*.27+y*.11,y*.48)+.33*r()):1
+      const shade=face*vein*(1-.19*clamp(depth*.18))+(r()-.5)*21
+      const ice=snowpack*clamp(1.52-depth*.71)
+      p[q]=mix(shade*stoneColor[0],183+light*35,ice)
+      p[q+1]=mix(shade*stoneColor[1],197+light*34,ice)
+      p[q+2]=mix(shade*stoneColor[2],212+light*32,ice)
+      p[q+3]=255
+    }
+  }
+  mask.putImageData(image,0,0)
+  oval(g,'#171a1c43',13,1,38,12)
+  oval(g,'#17171977',2,-1,35,12)
+  g.drawImage(mask.canvas,-44,-66)
+  mask.canvas.width=1
+  const colors=snow?['#252a31','#454a51','#848d93','#e6e7e5']:['#1f2625','#42423c','#767666','#a49a7e']
+  for(let i=0;i<28;i++)stone(g,r,(r()-.5)*64,8+r()*7,1+r()*3.5,1+r()*3.7,colors)
 }
 function ore(g,r,j) {
   const dark=['#372612','#5a3913','#956637','#b79c62']
@@ -913,6 +993,49 @@ function supply(g,r,j) {
     line(g,'#514124',.8,x+1,y-2,x+2,y+1)
   }
 }
+// Fine fractured paving and a chipped shoulder pass. Cache this at the
+// foliage resolution, where a 160-cell map still has single-pixel cracks.
+function roadWear(g,p) {
+  const random=seedRandom(p.i*379+p.u)
+  const w=p.width
+  g.save()
+  g.translate(p.u,p.v)
+  g.transform(40,20,-40,20,0,0)
+  g.rotate(p.a)
+  for(const dir of [-1,1]){
+    const dy=dir*w*.44
+    line(g,'#221e183f',.029,-.5,dy,.5,dy)
+    const nx=dy+.037*dir
+    line(g,'#e6d4b240',.02,-.5,nx,.5-random()*.2,nx)
+    for(let i=0;i<13;i++) {
+      const y=dy+dir*(random()-.2)*.16
+      const a=random()-.5
+      g.fillStyle=i%2?'#c9b79958':'#1e191969'
+      g.fillRect(a,y,.024+random()*.045,.02+random()*.05)
+    }
+  }
+  if(!p.desert&&random()<.59){
+    let x=(random()-.5)*.65,y=-w*.42
+    for(let i=0;i<14;i++){
+      const a=x+(random()-.5)*.145,b=y+w*.06
+      line(g,'#16181788',.026,x,y,a,b)
+      if(i%3)line(g,'#c7c0a56e',.017,x+.025,y,a+.025,b)
+      if(i===7)line(g,'#1a211e63',.023,a,b,a+.12,b-.08)
+      x=a;y=b
+    }
+  }
+  g.restore()
+}
+function marker(g,r,j){
+  oval(g,'#27251e64',5,1,8,2.2)
+  g.rotate(j?.12:-.04)
+  polygon(g,'#211f1c',[-2,0,-2,-12,0,-13,2,-12,2,0,0,1])
+  polygon(g,'#b1a78d',[-1.9,0,-1.9,-12,0,-11,0,.7])
+  polygon(g,'#645d4c',[0,0,0,-11,1.9,-12,1.9,0])
+  g.fillStyle='#282924';g.fillRect(-2,-10,4,4)
+  g.fillStyle=j?'#ffb45b':'#ebdbad';g.fillRect(-1.6,-9.5,2.7,1.8)
+  g.fillStyle='#dfd4af';g.fillRect(-2,-12,3,1)
+}
 function sign(g,r,j) {
   const s=j%2?1:-1
   oval(g,'#1f271959',3,1,9,2.5)
@@ -923,13 +1046,50 @@ function sign(g,r,j) {
   line(g,'#27271c',1.5,-6*s,-17,5*s,-17)
   polygon(g,'#27271c',[2*s,-20,7*s,-17,2*s,-14])
 }
-function grass(g,r,j,desert=false) {
+// Ground details are painted once into the same LRU tiles as foliage.
+// Fine blades, pea gravel and a litter of broken twigs survive zooming
+// in on a large map without allocating a larger base texture.
+function floorPatch(g,r,j,desert,snow) {
+  const soil=j<4
+  if(soil){
+    g.save()
+    g.scale(1,.46)
+    const shade=g.createRadialGradient(1,0,3,4,0,47)
+    shade.addColorStop(0,snow?'#19273794':desert?'#521f115c':'#11191494')
+    shade.addColorStop(.55,snow?'#24333b41':'#29201155')
+    shade.addColorStop(1,'#1b221e00')
+    oval(g,shade,4,0,47,47)
+    g.restore()
+  }
+  const shadow=desert?'#4624127f':snow?'#2738446b':'#18190e84'
+  const light=desert?'#d1a36a70':snow?'#d4e0e56e':'#bead7060'
+  for(let i=0;i<78;i++){
+    const x=(r()-r())*43,y=(r()-r())*18
+    const l=.65+r()*2.9,d=r()*1.6
+    if(soil&&i%9===0){
+      const end=x+6+r()*7
+      line(g,shadow,1.3,x,y,end,y+d*3-4)
+      line(g,light,.7,x,y-1,end,y+d*3-5)
+    }else{
+      g.fillStyle=shadow
+      g.fillRect(x,y,l,d)
+      g.fillStyle=light
+      g.fillRect(x-.85,y-.87,l*.72,.98)
+    }
+  }
+}
+function grass(g,r,j,desert=false,snow=false) {
   for(let i=0;i<50;i++) {
     const x=(r()-r())*35,y=(r()-r())*19
-    const h=2+r()*4
+    const h=2+r()*(snow?3:7)
     const c=desert?'#493a2ea1':j%3 ? '#3039269f' : '#4a472998'
     polygon(g,c,[x-2,y,x-3,y-h*.6,x-1,y-1,x+1,y-h,x+1,y-1,x+3,y-h*.54,x+2,y])
-    line(g,desert?'#edc08a61':'#a8af816f',1,x,y,x-.6,y-h)
+    line(g,desert?'#edc08a61':snow?'#d8dada94':'#b9bd806f',1,x,y,x-.6,y-h)
+    if(j%3===0&&r()<.25){
+      const a=x+r()*4,b=y-h*1.7
+      line(g,'#463923ab',1.3,x,y,a,b)
+      line(g,desert?'#bd8b4f':snow?'#ac9265':'#bdaf70',1.45,a,b,a+1,b-3)
+    }
     if(j%4===0 && i%5===0) {
       g.fillStyle=i%2?'#9d865a':'#b0ab7f'
       g.fillRect(x,y-h,2.3,1.8)
@@ -938,7 +1098,7 @@ function grass(g,r,j,desert=false) {
 }
 
 function palm(g,r,j) {
-  const h=38+r()*22,lean=(r()-.5)*20
+  const h=40+r()*33,lean=(r()-.5)*28
   const trunk=q=>[q*lean+4*Math.sin(q*3.14),-q*h]
   oval(g,'#162e2344',1,1,13,4)
   line(g,'#12291e47',4,0,0,h*.67,7)
@@ -948,15 +1108,16 @@ function palm(g,r,j) {
   }
   for(let i=0;i<12;i++){
     const q=i/12,[x,y]=trunk(q),[u,v]=trunk(q+1/12)
-    line(g,'#51371e',5.6-q*2,x,y,u,v)
-    line(g,i%3===0?'#bd9562':'#977144',2.7,x-1,y-1.2,u-1,v)
+    line(g,'#281d18',6.8-q*2,x,y,u,v)
+    line(g,'#503d26',4.5-q*2,x-1,y,u-1,v)
+    line(g,i%3===0?'#a29168':'#78664a',1.95,x-1,y-1.2,u-1,v)
   }
   g.translate(lean,-h)
   const palette=j%2 ? ['#132b20','#253e2a','#456038','#849248'] : ['#0d2e28','#1c4a34','#3b624a','#5e7a40']
   // Each tapered frond curves down from the crown and splits along a midrib.
   for(const tier of [-1,1]) for(const dir of [-1,1]) for(let i=0;i<2;i++) {
-    const x=(i===0?26+r()*8:6+r()*13)*dir
-    const y=(i===0?8:17)*tier+3+r()*6,bend=6+r()*9
+    const x=(i===0?23+r()*15:4+r()*21)*dir
+    const y=(i===0?7:17)*tier+5+r()*14,bend=4+r()*11
     const node=(q,width=0)=>{
       const dy=y-bend*4*(1-2*q),d=Math.hypot(x,dy)
       return [x*q-width*dy/d, q*y-bend*4*q*(1-q)+width*x/d]
@@ -972,7 +1133,15 @@ function palm(g,r,j) {
       for(let k=9;k>=0;k--) edge.push(...node(k/9,-s*.42))
       polygon(g,palette[tone],edge)
     }
-    for(let k=0;k<8;k++) line(g,'#84934c',.7,...node(k/8),...node((k+1)/8))
+    for(let k=0;k<18;k++){
+      const q=k/18,w=Math.sin(q*2.8+.16)
+      for(const s of [-1,1]){
+        const a=node(q,s*w*1.1),b=node(q+.16,s*w*(4.7+r()*3.5))
+        b[1]+=w*4
+        line(g,s*dir>0?'#0d201cc9':'#97a85698',.94,...a,...b)
+      }
+      line(g,'#99a16d',.81,...node(q),...node(q+1/18))
+    }
   }
   for(let k=0;k<3;k++) oval(g,k%2?'#b97928':'#785028',k*3-3,k%2?4:2,2.3,2.7)
 }
@@ -1169,18 +1338,19 @@ function emberSmoke(g,r,j){
 
 let atlas,atlasKey
 function scenery(seed) {
-  const key=seed===5||seed===10?2:seed===7||seed===8||seed===11?4:seed===12?3:[2,3,4].includes(seed)?seed:1
+  const key=[6,9,13].includes(seed)?6:seed===5||seed===10?2:seed===7||seed===8||seed===11?4:seed===12?3:[2,3,4].includes(seed)?seed:1
   if(atlas && key===atlasKey) return atlas
   atlasKey=key
   const rand=seedRandom(91)
   const variants=(n,draw)=>Array.from({length:n},(_,i)=>sprite(draw,rand,i))
-  const islands=key===2, desert=key===3
+  const islands=key===2, desert=key===3, snow=key===6
   atlas={
-    pine:variants(12,islands?palm:desert?cactus:needle),
-    tree:variants(10,desert?cactus:leaves),snag:variants(7,snag),
-    bush:variants(12,(g,r,j)=>key===1||key===4?leaves(g,r,j,true):fanPlant(g,r,j,desert)),
-    grass:variants(10,(g,r,j)=>grass(g,r,j,desert)), sign:variants(2,sign), supply:variants(2,supply),
-    rock:variants(desert?22:10,desert?mesa:rocks),ore:variants(10,ore),
+    pine:variants(12,islands?palm:desert?cactus:(g,r,j)=>needle(g,r,j,snow)),
+    tree:variants(10,desert?cactus:snow?snag:leaves),snag:variants(7,snag),
+    bush:variants(12,(g,r,j)=>key===1||key===4||snow?leaves(g,r,j,true,snow):fanPlant(g,r,j,desert)),
+    post:variants(2,marker),soil:variants(10,(g,r,j)=>floorPatch(g,r,j,desert,snow)),
+    grass:variants(10,(g,r,j)=>grass(g,r,j,desert,snow)), sign:variants(2,sign), supply:variants(2,supply),
+    rock:variants(desert?22:15,desert?mesa:(g,r,j)=>rocks(g,r,j,snow)),ore:variants(10,ore),
     wreck:variants(6,wreck),ruin:variants(6,pillbox),smoke:variants(2,emberSmoke),
     shale:desert?variants(8,shale):null,
     gem:variants(10,gems),drill:variants(1,drill)
@@ -1198,9 +1368,15 @@ export class Terrain {
     const theme=campaignMap(seed)?.theme??seed
     const routes=roadsFor(seed), islands=theme===2||theme===5||theme===10, desert=theme===3||theme===12
     const industrial=theme===4||theme===7||theme===8||theme===11
-    this.base=ground(map,rand,seed,routes)
+    const {base,scorch,paths}=ground(map,rand,seed,routes)
+    this.base=base
+    this.scorch=scorch
     this.props=[]
-    this.water=[]
+    this.trees=[]
+    this.reflectors=[]
+    const scatter=seedRandom(seed*59+27)
+    const undergrowth=[]
+    this.streams=new Waterways(map,N,seed,theme)
     this.fires=[]
     this.bridges=[]
     this.pillars=createOrePillars(seed)
@@ -1213,7 +1389,14 @@ export class Terrain {
       const [u,v]=at(x,y)
       const image=images[Math.floor(rand()*images.length)]
       if(type==='grass' && Math.min(x,y,N-x,N-y)<.65) return
-      this.props.push({i:Math.floor(x)+N*Math.floor(y),u,v,scale,image})
+      const i=Math.floor(x)+N*Math.floor(y)
+      const item={i,u,v,scale,image}
+      // Only exposed trees sway. Interior trees stay in their cached tiles,
+      // including their shadows and any foreground wreckage.
+      if((type==='pine'||type==='tree')&&!desert&&scale>.79&&
+          ![i+1,i+N,i+1+N].some(k=>map[k]==='rock'||map[k]==='forest')){
+        this.trees.push(item)
+      }else this.props.push(item)
     }
     // An island can split one road into several spans. Only paint and clip
     // the wet portions, preserving any beaches and landing zones in between.
@@ -1222,18 +1405,20 @@ export class Terrain {
       const bg=surface(k+120,Math.ceil(k/2)+123)
       bg.translate(k+55,65)
       bridge(bg,0,0,len,seed)
+      finishBridge(bg,len,seed,key)
       const [u,v]=at(cx,top-.65)
       this.bridges.push({key,u:u-k-55,v:v-65,image:bg.canvas,deckX:u,deckY:v,len})
     }
     const crash=15+(N-24)*N,ruin=16+(N-25)*N
     for(let y=0;y<N;y++) for(let x=0;x<N;x++) {
       const i=y*N+x, t=map[i]
-      if(t==='water') {
-        for(let k=0;k<3;k++) {
-          const [u,v]=at(x+.16+rand()*.68,y+.16+rand()*.68)
-          this.water.push({u,v,phase:rand()*tau,w:rand()*14+4})
-        }
-      } else if(t==='rock'&&[106,109,111,116].includes(seed)&&rand()<.56){
+      const solid=t==='rock'||t==='forest'
+      if(Math.min(x,y,N-1-x,N-1-y)>0&&(solid||t==='grass'&&scatter()<.29)){
+        const [u,v]=at(x+.5,y+.5)
+        const variant=solid?Math.floor(scatter()*4):4+Math.floor(scatter()*6)
+        undergrowth.push({i,u,v,scale:.8+scatter()*.44,image:this.atlas.soil[variant]})
+      }
+      if(t==='rock'&&[106,109,111,116].includes(seed)&&rand()<.56){
         add('ruin',x+.5,y+.5,.86+.25*rand())
       } else if((t==='forest'||t==='rock') &&
           (i===crash||N*N-1-i===crash ||
@@ -1287,23 +1472,64 @@ export class Terrain {
       add(kind,a,b,1)
       add(kind,N-a,N-b,1)
     }
+    // Broken concrete road markers alternate along the actual road axes.
+    // Keep junctions, bridge approaches and open water completely clear.
+    for(const [x,y,a,len,width] of paths){
+      const dx=Math.cos(a),dy=Math.sin(a)
+      const r=seedRandom(x*731+y*193)
+      for(let d=.5;d<len;d++){
+        const px=x+d*dx,py=y+d*dy
+        const i=Math.floor(px)+Math.floor(py)*N
+        if(map[i]!=='road')continue
+        const [u,v]=at(px,py)
+        undergrowth.push({u,v,i,a,width,desert,scale:1.6})
+      }
+      for(let d=1.6;d<len-1.4;d+=2.6+r()*1.5){
+        const px=x+d*dx,py=y+d*dy
+        const k=Math.floor(px)+Math.floor(py)*N
+        if(map[k]!=='road')continue
+        for(const dir of [-1,1]){
+          const off=dir*width*.6
+          const sx=px+off*dy,sy=py-off*dx
+          const i=Math.floor(sx)+Math.floor(sy)*N
+          if(sx<.8||sx>N-.8||sy<.8||sy>N-.8||!['sand','grass','road'].includes(map[i]))continue
+          if(r()<.35)continue
+          const [u,v]=at(sx,sy)
+          const image=this.atlas.post[dir>0?0:1]
+          this.props.push({i,u,v,scale:1,image})
+          this.reflectors.push({i,u,v})
+        }
+      }
+    }
     this.props.sort((a,b)=>a.v-b.v)
+    this.trees.sort((a,b)=>a.v-b.v)
     this.cells=[]
     this.chunks=new Map()
     this.tileArea=0
     this.occupancyNext=new Uint8Array(N*N)
     // Bins overlap by the actual sprite bounds. Two texels beyond each edge
     // let adjacent tiles share bilinear samples while the camera is moving.
-    for(let v=0;v<span;v+=tile)for(let u=-span;u<span;u+=tile){
-      const props=this.props.filter(p=>p.u+92*p.scale>=u-4&&p.v+18*p.scale>=v-4&&
-        p.u-68*p.scale<=u+tile+4&&p.v-106*p.scale<=v+tile+4)
-      const waves=this.water.filter(p=>p.u>=u&&p.u<u+tile&&p.v>=v&&p.v<v+tile)
-      if(props.length||waves.length)this.cells.push({u,v,props,waves,id:this.cells.length,revision:0})
+    const cols=Math.ceil(2*span/tile),rows=Math.ceil(span/tile)
+    const bin=p=>{
+      const lo=Math.max(0,Math.floor((p.u-68*p.scale-4+span)/tile))
+      const hi=Math.min(cols-1,Math.floor((p.u+92*p.scale+4+span)/tile))
+      const top=Math.max(0,Math.floor((p.v-(p.image?106*p.scale:52)-4)/tile))
+      const bottom=Math.min(rows-1,Math.floor((p.v+(p.image?18*p.scale:52)+4)/tile))
+      for(let j=top;j<=bottom;j++)for(let i=lo;i<=hi;i++){
+        const id=j*cols+i
+        const cell=this.cells[id]??={u:i*tile-span,v:j*tile,props:[],id,revision:0}
+        cell.props.push(p)
+      }
     }
-    this.props.length=this.water.length=0
+    // Preserve painter's order while visiting only intersecting chunks.
+    undergrowth.forEach(bin)
+    this.props.forEach(bin)
+    this.cells=this.cells.filter(Boolean)
+    this.props.length=0
   }
 
   sync(g){
+    for(const b of this.bridges)b.hp=g.landmarks?.[b.key]??550
     if(this.landVersion===(g.landVersion||0))return
     this.landVersion=g.landVersion||0
     this.map=terrainMap(g)
@@ -1383,7 +1609,9 @@ export class Terrain {
       g.setTransform(1,0,0,1,0,0)
       g.clearRect(0,0,size,size)
       g.setTransform(res,0,0,res,2-cell.u*res,2-cell.v*res)
-      for(const {u,v,image,scale,i} of cell.props)if(!this.occupied[i]){
+      for(const p of cell.props)if(!this.occupied[p.i]){
+        if(!p.image){if(res===1)roadWear(g,p);continue}
+        const {u,v,image,scale}=p
         g.drawImage(image,u-68*scale,v-106*scale,160*scale,124*scale)
       }
       record.revision=cell.revision
@@ -1392,6 +1620,8 @@ export class Terrain {
   }
 
   destroy(){
+    this.streams.destroy()
+    for(const stamp of this.scorch)stamp.width=1
     this.base.width=1
     for(const tile of this.chunks.values())tile.canvas.width=1
     for(const b of this.bridges){
@@ -1401,7 +1631,8 @@ export class Terrain {
     this.chunks.clear()
   }
 
-  draw(ctx,view,time=0,ores=[],entities=[],lowDetail=false){
+  draw(ctx,view,time=0,ores=[],entities=[],lowDetail=false,weather={}){
+    if(weather.reduced)time=1
     const {left,top,right,bottom}=view, span=this.span
     const inside=(u,v,pad=12)=>u>=left-pad&&u<=right+pad&&v>=top-pad&&v<=bottom+pad
     ctx.save()
@@ -1427,6 +1658,7 @@ export class Terrain {
     const x0=Math.max(0,Math.floor((left+span)/pixel)-2),x1=Math.min(this.base.width,Math.ceil((right+span)/pixel)+2)
     const y0=Math.max(0,Math.floor(top/pixel)-2),y1=Math.min(this.base.height,Math.ceil(bottom/pixel)+2)
     if(x1>x0&&y1>y0)ctx.drawImage(this.base,x0,y0,x1-x0,y1-y0,x0*pixel-span,y0*pixel,(x1-x0)*pixel,(y1-y0)*pixel)
+    this.streams.draw(ctx,view,time,lowDetail,weather)
     this.occupancy(entities)
     const {a:scale,e:ox,f:oy}=ctx.getTransform()
     // A stationary camera never reallocates a tile. Both detail levels share
@@ -1435,18 +1667,8 @@ export class Terrain {
     const res=coverage<=18&&scale>.65?1:.5
     const budget=Math.max(cacheLimit,Math.min(coverage,this.cells.length)*(tile*res+4)**2)
     for(const cell of this.cells){
-      const {u,v,waves,props}=cell
+      const {u,v}=cell
       if(u>right||v>bottom||u+tile<left||v+tile<top)continue
-      const step=lowDetail?7:res===1?1:4
-      ctx.fillStyle='#c7e2e946'
-      for(let k=0;k<waves.length;k+=step){
-        const p=waves[k],n=Math.sin(p.phase+time*1.8)
-        if(n<-.18)continue
-        const x=p.u+n*3
-        ctx.fillRect(x-p.w*.25,p.v+n,p.w*(.65+n*.35),1.3)
-        if(n>.77&&!lowDetail)ctx.fillRect(x-6,p.v+3,6,1)
-      }
-      if(!props.length)continue
       const image=this.foliage(cell,res,budget)
       // Round destination edges to physical pixels, compensating the source
       // by the same fractional distance. This prevents hairline seams.
@@ -1455,19 +1677,36 @@ export class Terrain {
       const du=(dx-x)/scale,dv=(dy-y)/scale
       ctx.drawImage(image,2+du*res,2+dv*res,w*res,h*res,u+du,v+dv,w,h)
     }
+    if((weather.night>.08||weather.wet>.25)&&!lowDetail&&!weather.lean){
+      const l=Math.min(1,(weather.night||0)+(weather.wet||0)*.25)
+      for(const {i,u,v} of this.reflectors){
+        if(this.occupied[i]||!inside(u,v))continue
+        ctx.globalAlpha=.21*l
+        oval(ctx,'#ffad44',u,v-8,5,4)
+        ctx.globalAlpha=l
+        ctx.fillStyle='#ffe497'
+        ctx.fillRect(u-1.6,v-9.5,3,2)
+      }
+      ctx.globalAlpha=1
+    }
+    // A shear keeps the trunk rooted and the cast shadow almost still.
+    // The same projected gust reaches neighbouring crowns in succession.
+    const wind=weather.wind??.35
+    const sway=!weather.reduced&&!weather.lean&&!lowDetail&&scale>.46
+    for(const {i,u,v,image,scale:s} of this.trees){
+      if(this.occupied[i]||!inside(u,v,124))continue
+      const wave=sway?Math.sin(time*1.84-.013*u+.024*v)+.45*Math.sin(time*3.2+.07*u):0
+      const shear=wave*(.009+.043*wind)
+      if(shear)ctx.setTransform(scale,0,-scale*shear,scale,ox+v*scale*shear,oy)
+      ctx.drawImage(image,u-68*s,v-106*s,160*s,124*s)
+      if(shear)ctx.setTransform(scale,0,0,scale,ox,oy)
+    }
     for(const b of this.bridges) {
       const {u,v,image}=b
       if(u>=right||v>=bottom||u+image.width<=left||v+image.height<=top)continue
       if(b.broken&&!b.ruin)b.ruin=wreckedDeck(b)
       ctx.drawImage(b.broken?b.ruin:image,u,v)
-      if(b.broken&&!lowDetail){
-        for(let i=0;i<b.len*4;i++){
-          const a=Math.sin(i*5+b.key),k=1.3+(b.len-2.6)*i/(b.len*4),pulse=Math.sin(i*4+time*2)
-          if(pulse<0)continue
-          ctx.fillStyle='#c7e2e94c'
-          ctx.fillRect(b.deckX+40*(a-k)+pulse*2,b.deckY+20*(a+k),3+8*pulse,1.4)
-        }
-      }
+      this.streams.crossing(ctx,b,time,lowDetail,weather)
     }
     if(!lowDetail&&scale>.41){
       for(const {i,u,v,phase} of this.fires){
@@ -1477,7 +1716,7 @@ export class Terrain {
         oval(ctx,'#ffb92f',u,v-16,2+ember*.5,1.23)
         for(let i=0;i<7;i++){
           const t=(time*.35+i/7+phase)%1
-          const x=u+t*(18+phase*3)+Math.sin(time*1.9+i)*4*t,y=v-17-t*73
+          const x=u+t*(12+phase*2+wind*23)+Math.sin(time*1.9+i)*4*t,y=v-17-t*73
           const s=.22+.9*t
           ctx.globalAlpha=.72*(1-t)
           ctx.drawImage(this.atlas.smoke[i%2],x-68*s,y-99*s,160*s,124*s)
