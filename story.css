@@ -1,0 +1,259 @@
+/* Chapter selector, field orders and the radio log. */
+#dialog[data-screen=story],#dialog[data-screen=debrief]{
+ --pad:clamp(9px,1.7vh,18px);--gap:clamp(7px,1.1vh,12px);
+ --amber:#ffda83;--paper:#f8f1d8;
+ width:min(1080px,calc(100vw - var(--left) - var(--right) - 24px));
+ max-height:calc(100% - var(--top) - var(--bottom) - 14px);
+ font-size:clamp(14px,1.84vh,18px);background:var(--grain),linear-gradient(135deg,#273139,#11191d 84%);
+ border:4px ridge #62696a;box-shadow:inset 0 0 0 2px #111,0 20px 48px #000b
+}
+#dialog[data-screen=story]{position:relative;height:min(780px,calc(100% - var(--top) - var(--bottom) - 26px));display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:var(--gap);overflow:hidden}
+#dialog[data-front=west]{--scene:url(assets/story/west.png)}
+#dialog[data-front=east]{--scene:url(assets/story/east.png)}
+#dialog:is([data-screen=story],[data-screen=debrief]) header{padding:0 0 var(--gap);margin:0}
+#dialog[data-screen=story] header h2:after{content:'  /  1939 — 1945';font:600 .63em var(--mono);color:#9cacae;letter-spacing:.07em}
+#dialog .route-switch{display:flex;gap:6px;align-items:stretch}
+#dialog .route-switch small{margin:auto .45em auto auto;color:#bfced1;font-weight:700}
+#dialog .route{width:calc(26% - 3px);min-height:2.9em;gap:.62em;letter-spacing:.05em;color:#c4cbca;background:var(--grain),linear-gradient(#313f45,#1c262b)}
+#dialog .route span{font-size:.93em}
+#dialog .route .insignia{width:1.8em;height:1.8em}
+#dialog .route[data-value=west]{--badge:url(assets/insignia/eagle-emblem.svg)}
+#dialog .route[data-value=east]{--badge:url(assets/insignia/hammer-sickle.svg)}
+#dialog .route.selected{background:var(--choice);color:white;border-color:var(--trim)}
+.atlas{display:grid;gap:var(--gap);grid-template-columns:26% minmax(0,1fr);min-height:0}
+.itinerary{display:grid;grid-template-rows:repeat(4,minmax(0,1fr));min-height:0;gap:var(--gap)}
+.scene-art{display:grid;place-items:center;position:absolute;inset:0;isolation:isolate;overflow:hidden;container-type:size;background:#182228}
+.scene-art>div{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max(101cqw,152cqh);height:max(67.34cqw,101.34cqh);background:var(--scene) calc(var(--col)*100%) calc(var(--row)*100%)/200% 200%}
+#dialog button.episode{position:relative;display:flex;justify-content:start;align-items:flex-end;isolation:isolate;overflow:hidden;text-align:left;padding:.68em .98em;gap:.15em;color:#dfdfd9}
+.episode .scene-art{z-index:-2;filter:saturate(.5) brightness(.76)}
+.episode:after,.vista:after{position:absolute;content:"";inset:0;z-index:-1;pointer-events:none;background:linear-gradient(0deg,#071018f7,transparent 80%),linear-gradient(80deg,#0a111bbf,transparent)}
+.episode strong,.episode small{display:block;text-shadow:0 1px 3px #000}
+.episode small{color:#ffd88a;font:700 .84em var(--mono);margin-bottom:.3em}
+.episode strong{letter-spacing:.065em;font-size:1.23em}
+.episode em{margin-left:auto;font-size:1.35em;color:#ffdb69;font-style:normal}
+#dialog button.episode.selected{border-color:var(--amber);color:#fff5d9;box-shadow:inset 0 0 0 1px #ecb542}
+.episode.selected:before{content:'';position:absolute;inset:0 auto 0 0;width:5px;background:var(--amber)}
+.episode.selected .scene-art,.episode:hover .scene-art{filter:none}
+.dispatch{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;background:#0a141ae6;border:1px solid #05080a;box-shadow:var(--well)}
+.vista{isolation:isolate;position:relative;overflow:hidden;display:flex;align-items:end}
+.vista .scene-art{z-index:-2}
+.vista:after{background:linear-gradient(0deg,#081218 0%,#08121880 18%,transparent 49%)}
+.caption{padding:.9em 1.32em .2em;color:var(--paper);text-shadow:0 2px 7px black}
+.caption small{font-weight:bold;color:var(--amber);letter-spacing:.1em}
+.caption strong{display:block;font-weight:900;font-size:clamp(28px,5vh,56px);letter-spacing:.08em;line-height:1.28}
+#dialog .history-link{position:absolute;right:11px;top:11px;min-height:36px;font-size:.88em;gap:.44em;padding:0 .83em;background:#0a141ce3;border:1px solid #c7c5a6b0;box-shadow:none}
+.context{padding:.4em 1.3em 1em}
+#dialog .context p{font-size:.985em;color:#d7ddd9;line-height:1.65;margin:.3em 0 .75em}
+.directive{display:flex;align-items:center;gap:.55em;color:var(--paper);padding-top:.65em;border-top:1px solid #51616a7d}
+.directive svg{width:1.45em;height:1.45em;flex:none}
+.directive svg,.commend{color:#ffda8a}
+.commend{font-size:.9em;margin-top:.52em}
+.sortie,.sortie>div,.waypoints{display:flex;gap:6px}
+.sortie{justify-content:space-between}
+.sortie>div{width:44%}
+#dialog[data-screen=story] .campaign-rule{display:flex;align-items:center;justify-content:center;gap:.5em;cursor:pointer;font-weight:700;white-space:nowrap;flex:1;touch-action:manipulation}
+#dialog[data-screen=story] .campaign-rule input{accent-color:#cb713a;margin:0;width:1.25em;height:1.25em}
+#dialog[data-screen=story] .route-switch .draft{color:#f4d897;flex:0 1 22%}
+#dialog[data-screen=story] .draft svg{height:1.22em;width:1.22em}
+@media (max-width:710px) and (orientation:landscape){
+ #dialog[data-screen=story] .route-switch .route{width:28%;gap:.3em;white-space:nowrap}
+ #dialog[data-screen=story] .route-switch .draft{flex-basis:23%}
+ #dialog[data-screen=story] .route-switch .route .insignia{width:1.3em;height:1.3em}
+}
+.sortie>div button{flex:1}
+#dialog .sortie .hot{width:34%;background:var(--red);font-size:1.12em;letter-spacing:.17em;min-height:3em}
+#dialog[data-screen=debrief],#dialog[data-screen=orders],#dialog[data-screen=file]{width:min(665px,96%);--pad:clamp(12px,2.1vh,26px)}
+#dialog[data-screen=debrief] .vista{height:clamp(100px,28vh,275px)}
+#dialog .comm-log{border-left:3px solid #5cc0ef;background:#07121c9e;padding:.2em .85em}
+.comm-log b{font-family:var(--mono);color:#ffd689}
+#dialog .fine,.reserve-help{color:#b6c4ce;font-size:.85em}
+#dialog .waypoints{margin:1em 0}
+#dialog .waypoints .action{min-height:39px}
+#storyHud{position:absolute;display:flex;gap:3px;left:calc(var(--left) + var(--cap) + var(--pad) * 2 + 12px);top:calc(var(--top) + var(--ui) + var(--pad));max-width:47%;height:calc(var(--cap) * 1.08 + 8px);z-index:1}
+#match #storyHud button{background:#0b191eeb;color:#ffdc89;border:1px solid #ffcf69a8;box-shadow:inset 0 0 15px #ffc67212,0 2px 6px #0005;display:flex;padding:0 .76em;line-height:1.3;font-size:clamp(12px,1vw,16px);min-width:0}
+#storyHud #objective{gap:.7em;text-align:left;justify-content:start}
+#storyHud #objective span{display:flex;flex-direction:column;gap:3px;min-width:0}
+#storyHud #objective small{color:#e4eae4}
+#storyHud #objective strong,#storyHud #objective small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#storyHud svg{width:1.4em;height:1.4em;flex:none}
+#match #storyHud button[data-act=wires]{flex-direction:column;flex:none;gap:1px;min-width:44px}
+#match #storyHud button:active{background:var(--mid)}
+#field:has(#storyHud:not([hidden])) #alarm{top:calc(var(--top) + var(--ui) + var(--pad) + var(--cap) + 19px)}
+@media(max-height:610px) and (orientation:landscape){
+ #dialog[data-screen=story]{--gap:5px;--pad:7px;height:calc(100% - var(--top) - var(--bottom) - 8px);max-height:none;border-width:3px;font-size:clamp(11px,3.24vh,15px);width:calc(100vw - var(--left) - var(--right) - 10px);grid-template-rows:auto minmax(0,1fr) auto}
+ #dialog[data-screen=story] header{position:absolute;right:var(--pad);top:var(--pad);padding:0;box-shadow:none;border:0;z-index:1}
+ #dialog[data-screen=story] header h2{display:none}
+ #dialog[data-screen=story] header button{height:34px;width:39px}
+ #dialog .route-switch{padding-right:48px}
+ #dialog .route{min-height:34px;width:27%;gap:5px}
+ #dialog .route .insignia{height:1.5em}
+ #dialog .context{padding:.12em .88em .48em}
+ #dialog .context p{line-height:1.45;margin:.15em 0 .36em}
+ #dialog .directive{padding-top:.32em;line-height:1.3}
+ #dialog .commend{margin-top:.25em}
+ #dialog .caption{padding:.35em .88em .12em}
+ #dialog .caption strong{font-size:1.97em}
+ #dialog .history-link{top:6px;right:6px;min-height:30px}
+ #dialog button.episode{padding:.36em .85em}
+ .episode small{margin-bottom:.12em}
+ #dialog .sortie .hot{min-height:34px}
+ #dialog[data-screen=file],#dialog[data-screen=orders],#dialog[data-screen=debrief]{font-size:13px;max-height:calc(100% - 8px - var(--top) - var(--bottom));--pad:8px}
+ #dialog:is([data-screen=orders],[data-screen=file],[data-screen=debrief]) header{margin-bottom:3px;padding-bottom:3px}
+ #dialog:is([data-screen=orders],[data-screen=file],[data-screen=debrief]) p{margin:.32em 0;line-height:1.4}
+ #dialog:is([data-screen=orders],[data-screen=file],[data-screen=debrief]) .action{min-height:36px}
+ #dialog .waypoints{margin:.55em 0}
+ #storyHud{left:calc(var(--left) + 50px);height:45px;max-width:48%}
+ #match #storyHud button{padding:0 6px;font-size:11px}
+ #storyHud #objective{gap:4px}
+}
+@media(max-width:715px) and (orientation:landscape){
+ #match #storyHud{max-width:calc(100% - var(--left) - 221px);left:calc(var(--left) + 49px);height:42px}
+ #storyHud #objective svg{display:none}
+ #match #storyHud button[data-act=wires]{min-width:34px}
+ #match #storyHud button{font-size:10.5px;padding-inline:3px}
+ #dialog[data-screen=story] .route-switch small{font-size:10px}
+ #dialog .route span{font-size:10px}
+ .atlas{grid-template-columns:24% minmax(0,1fr)}
+}
+@media(max-height:380px){
+ #menu .choice{min-height:37px}
+ #menu .menu-column{top:47%}
+ #menu nav{margin-top:2vh}
+}
+@media(max-height:335px){
+ #menu .choice{height:35px;min-height:35px}
+ #menu .menu-column{top:50%}
+}
+
+
+#menu .choice span{white-space:nowrap}
+@media(max-height:380px),(max-width:730px){
+ #menu .choice{font-size:14px;letter-spacing:.1em;gap:.7em}
+}
+@media(max-width:715px) and (orientation:landscape){
+ #match #storyHud #objective strong{font-size:0}
+ #match #storyHud #objective strong:before{content:attr(data-compact);font-size:11px}
+ #match #storyHud{max-width:calc(100% - var(--left) - 194px)}
+ #match #storyHud #objective small{font-size:9px}
+ #match #storyHud:has(~#support #ultimate:not([hidden])){max-width:calc(100% - var(--left) - 230px)}
+ #field:has(#storyHud:not([hidden])) #toast{left:calc(53px + var(--left));right:5px;max-width:calc(100% - 60px - var(--left));transform:none}
+}
+
+
+/* A field dispatch takes priority over the ordinary message history. */
+#dialog .fork{background:#0a171cc9;box-shadow:inset 3px 0 #dab45e;padding:.55em .95em}
+#dialog .fork>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6em;margin:.6em 0}
+#dialog .fork p{margin:0;line-height:1.65;color:#f1ecd8}
+#dialog .fork button{display:block;text-align:left;line-height:1.5;padding:.65em .82em;border:1px solid #88764f;box-shadow:inset 0 2px 0 #909fa124;background:var(--grain),linear-gradient(105deg,#324149,#1a262c)}
+#dialog .fork button:hover,#dialog .fork button:focus-visible{border-color:#ffe091;background:#37525e}
+#dialog .fork strong{display:block;color:#ffe49a;letter-spacing:.05em;font-size:1.08em}
+#dialog .fork span{display:block;font-size:.91em;color:#ecf2f1;margin-top:.3em}
+#dialog .fork small{color:#ebd5a1}
+#dialog .dispatch-note{border-left:2px solid #d9ad60;padding-left:.9em}
+#dialog .dispatch-note b{color:#ffdd94}
+#match #storyHud.decision button[data-act=wires]{background:#f2c961;color:#231900;box-shadow:0 0 0 1px #372507,0 0 13px #ffb30077}
+#dialog .waypoints{flex-wrap:wrap}
+#dialog .waypoints .action{width:auto;flex:auto}
+@media(max-height:410px){
+ #dialog .fork{padding:.44em .68em}
+ #dialog .fork p{line-height:1.42}
+ #dialog .fork button{padding:.45em .6em}
+ #dialog .fork>div{margin:.41em 0}
+}
+
+/* Eight chapters per front. The selected card stays visible when a
+   briefing is rebuilt, including after paging between operations. */
+#dialog[data-screen=story] .itinerary{
+ position:relative;overflow:auto;overscroll-behavior:contain;
+ grid-template-rows:repeat(8,minmax(54px,1fr));gap:4px;
+ scrollbar-width:thin;scrollbar-color:#8d9a9b #11191d;touch-action:pan-y
+}
+#dialog[data-screen=story] button.episode{padding:.34em .68em;touch-action:pan-y}
+#dialog[data-screen=story] .episode strong{font-size:1.04em}
+#dialog[data-screen=story] .episode small{font-size:.79em;margin-bottom:.12em}
+@media (orientation:landscape) and (max-height:610px){
+ #dialog[data-screen=story] .itinerary{
+  grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(4,minmax(45px,1fr))
+ }
+ #dialog[data-screen=story] .atlas{grid-template-columns:34% minmax(0,1fr)}
+ #dialog[data-screen=story] button.episode{padding:.28em .38em}
+ #dialog[data-screen=story] .episode em{position:absolute;right:.28em;top:.08em;font-size:.84em}
+ #dialog[data-screen=story] .episode small{font-size:.74em;letter-spacing:-.04em}
+ #dialog[data-screen=story] .context p{font-size:.93em}
+}
+@media (orientation:landscape) and (max-height:345px),(orientation:landscape) and (max-width:636px){
+ #dialog[data-screen=story] .context{padding-inline:.55em}
+ #dialog[data-screen=story] .context p{line-height:1.34}
+ #dialog[data-screen=story] .commend{font-size:.84em}
+ #dialog[data-screen=story] .history-link{min-height:27px;font-size:.82em}
+ #dialog[data-screen=story] .caption small{font-size:.8em;letter-spacing:.02em}
+}
+.scene-art.widescreen>div{width:max(102cqw,181cqh);height:max(57.4cqw,102cqh)}
+
+#dialog .campaign-map{
+ display:grid;grid-template-columns:52% minmax(0,1fr);align-items:center;gap:1em;
+ padding:.6em 0;border-block:1px solid #8b989950
+}
+#dialog .campaign-map h3{margin:.25em 0;color:#ffe198}
+#dialog .campaign-map p{font-size:.9em;line-height:1.55;margin:.45em 0}
+#dialog .campaign-map p.fine{font-size:.8em}
+#dialog .campaign-map figure{min-width:0;margin:0}
+#dialog .campaign-map canvas{display:block;width:100%;height:auto;aspect-ratio:2/1;background:#07161a}
+#dialog .campaign-map figcaption{margin:.5em 0 0;font:600 .85em var(--mono);color:#afc9ca;text-align:center}
+.missed-wire{color:#d9bfa0;border-left:2px solid #cfae75;padding-left:.85em}
+
+/* Photo plates share the same optical centre as the landscape shots. */
+#dialog #reel .stills{position:absolute;inset:0}
+#dialog #reel .stills>.scene-art{opacity:0;transition:opacity .45s ease;animation:none}
+#dialog #reel .stills>.scene-art.current{opacity:1}
+#dialog #reel .stills>.scene-art.widescreen>div{height:max(57.5cqw,102cqh);width:max(102cqw,181.7cqh)}
+#dialog #reel .shade{background:linear-gradient(90deg,#02081080,transparent 64%),linear-gradient(#06090999,transparent 26%,transparent 44%,#03060aea 90%)}
+#dialog #reel[data-effect=orders] .shade{background:linear-gradient(60deg,#050a0ffd,#050a0f57)}
+#dialog #reel .subtitles small{color:#f6cd92}
+#dialog #reel[data-effect=orders] .subtitles small{color:#99eadc}
+#dialog #reel[data-effect=memory] canvas{opacity:.3}
+#dialog #reel.closing .slate h1{font-size:clamp(23px,4.1vw,62px);font-weight:600}
+#dialog #reel.closing .subtitles{font-family:'Songti SC','STSong','Noto Serif SC',serif}
+#dialog #reel .film-controls button[disabled]{opacity:.42}
+#dialog #reel .subtitles{max-width:min(84%,36em);text-shadow:0 1px 4px black,0 2px 12px black}
+#dialog .intercept{display:grid;grid-template-columns:31% 1fr;gap:1em;align-items:stretch;background:linear-gradient(100deg,#04080d,#0c141899);margin-bottom:.45em}
+#dialog .intercept>div:first-child{position:relative;min-height:7em}
+#dialog .intercept>div:nth-child(2){align-self:center;padding:.75em .92em .75em 0}
+#dialog .intercept b{font:700 1.32em/1.32 'Songti SC','STSong','Noto Serif SC',serif;letter-spacing:.05em;color:#ffdc9a}
+#dialog .intercept p{margin:.44em 0 0;font-size:.98em;line-height:1.6}
+#dialog .watch-status{font:600 .94em/1.5 var(--mono);color:#f6dbac;border-block:1px solid #fbce792b;background:#1a181355;padding:.55em .6em}
+#dialog .station-log>div{display:flex;align-items:center;column-gap:.4em;justify-content:space-between;font-size:.94em}
+#dialog .station-log .watch-status{flex:0 1 75%}
+#dialog .station-log>div b{flex:0 1 24%;color:#c9d4d4}
+#dialog .comm-log{max-height:23vh;overflow:auto;touch-action:pan-y;overscroll-behavior:contain;font-size:.94em;scrollbar-width:thin}
+#dialog .comm-log p{margin:.55em 0}
+#dialog .comm-log p:not(:first-child){color:#aebcc1}
+#dialog[data-screen=debrief] .row{position:sticky;bottom:0;background:#141e23;box-shadow:0 -4px 8px #04090c60;z-index:1}
+#dialog[data-screen=debrief] .row button{flex:1}
+@media(max-height:495px) and (orientation:landscape){
+ #dialog[data-screen=orders]:has(.intercept){font-size:clamp(11px,3.4vh,14px);width:min(965px,98%)}
+ #dialog .intercept{grid-template-columns:21% 1fr;gap:.75em}
+ #dialog .intercept>div:first-child{min-height:5.4em}
+ #dialog .intercept>div:nth-child(2){padding:.4em .65em .4em 0}
+ #dialog .intercept b{font-size:1.18em}
+ #dialog .intercept p{margin:.18em 0 0;line-height:1.4}
+ #dialog[data-screen=orders] .fork button{font-size:1em;line-height:1.28}
+ #dialog[data-screen=orders]:has(.intercept) .row{margin:.3em 0 0}
+ #dialog[data-screen=orders]:has(.intercept) header h2{font-size:1.3em}
+ #dialog .comm-log{max-height:18vh}
+ #dialog #reel button{font-size:12px;padding-inline:.9em}
+ #dialog #reel .subtitles{font-size:clamp(14px,3.75vh,19px);max-width:86%}
+}
+@media(prefers-reduced-motion:reduce){
+ #dialog #reel .stills>.scene-art{transition:none}
+}
+
+#dialog .playtime{position:absolute;top:11px;left:11px;display:flex;align-items:center;gap:.74em;padding:.48em .78em;background:#061019cb;border-left:2px solid #cda854;font-size:.9em;line-height:1.4;color:#efdeaf;font-variant-numeric:tabular-nums}
+#dialog .playtime span{color:#e2e9ed}
+@media (max-height:610px) and (orientation:landscape){
+ #dialog .playtime{top:6px;left:6px;font-size:max(10px,.88em);padding:.26em .55em}
+}
+@media (max-width:800px),(max-height:400px){
+ #dialog .playtime{display:grid;gap:0;line-height:1.3}
+}
+

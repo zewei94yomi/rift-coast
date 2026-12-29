@@ -1,0 +1,181 @@
+/* Measure these screens against the remaining visual viewport, after the
+   browser strip and home indicator. Landscape device heights alone cannot
+   distinguish a 390px screen from its 313px usable area. */
+#overlay:has(#dialog:is([data-screen=solo],[data-screen=botMenu],[data-screen=guide],[data-screen=arsenal],[data-screen=settings],[data-screen=lan],[data-screen=lobby])){
+  bottom:var(--bottom);
+  container:panel / size
+}
+#overlay #dialog:is([data-screen=solo],[data-screen=botMenu],[data-screen=guide],[data-screen=arsenal],[data-screen=settings],[data-screen=lan],[data-screen=lobby]){
+  max-height:calc(100% - 8px)
+}
+
+/* Keep the ten inputs, clearance and game speed reachable together. */
+@container panel (min-width:530px) and (max-height:465px){
+  #dialog[data-screen=settings]{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 18px;
+    --pad:clamp(6px,2cqh,11px);border-width:4px;font-size:clamp(13px,3.7cqh,15px)
+  }
+  #dialog[data-screen=settings]>:is(header,.settings-controls,.row:last-child){grid-column:1/-1;margin:0}
+  #dialog[data-screen=settings] header{padding-bottom:3px}
+  #dialog[data-screen=settings] header button{height:clamp(28px,9cqh,36px)}
+  #dialog[data-screen=settings] .settings-controls{gap:0 18px}
+  #dialog[data-screen=settings] .settings-controls input{margin:0;height:clamp(26px,9.6cqh,38px)}
+  #dialog[data-screen=settings] .safe-choice{grid-row:3/5;margin:0;padding:0;border:none}
+  #dialog[data-screen=settings] .safe-choice select{height:36px;padding:0 .4em}
+  #dialog[data-screen=settings] h3{margin:0;font-size:.92em;line-height:1.1}
+  #dialog[data-screen=settings] .seg button{min-height:32px;padding:1px}
+  #dialog[data-screen=settings] .action{min-height:clamp(32px,10cqh,38px)}
+}
+@container panel (max-height:345px){
+  #dialog[data-screen=lan]{--pad:7px}
+  #dialog[data-screen=lan] header{padding:0 0 4px;margin:0 0 4px}
+  #dialog[data-screen=lan] :is(h3,p,.row){margin:4px 0}
+  #dialog[data-screen=lan] .row:last-child{margin-bottom:0}
+}
+
+/* Leave a way back when reading far down the long manual on touch. */
+#dialog[data-screen=guide] header{
+  position:sticky;top:calc(-1 * var(--pad));z-index:1;
+  padding:.4em var(--pad);margin:calc(-1 * var(--pad)) calc(-1 * var(--pad)) .6em;
+  background:var(--grain),linear-gradient(#2b373c,#1b252a)
+}
+#dialog:is([data-screen=guide],[data-screen=arsenal]){
+  width:min(1020px,calc(100vw - var(--left) - var(--right) - 18px))
+}
+#dialog[data-screen=guide]{max-width:740px}
+
+/* Treat map selection and rules as equal height columns. Let the preview
+   absorb the difference when map text wraps or a third game mode appears. */
+@media(orientation:landscape){
+  #dialog[data-screen=solo] .brief>div:first-child{
+    display:grid;grid-template-rows:minmax(0,1fr) auto
+  }
+  #dialog[data-screen=solo] .brief .map{contain:size;height:100%;min-height:82px}
+}
+@container panel (min-height:530px) and (max-height:711px){
+  #dialog[data-screen=solo]{--pad:clamp(8px,1.75cqh,14px);font-size:clamp(14px,2.4cqh,16px)}
+  #dialog[data-screen=solo] header{padding-bottom:4px;margin-bottom:7px}
+  #dialog[data-screen=solo] .brief{margin-top:8px}
+  #dialog[data-screen=solo] .brief :is(h3,p){margin:4px 0;line-height:1.4}
+  #dialog[data-screen=solo] .brief .seg button{padding-block:.38em}
+  #dialog[data-screen=solo] .switch-rule{margin:.4em 0;padding:.36em 0}
+  #dialog[data-screen=solo] .land-match{margin:.4em 0;padding-top:0;border:0}
+  #dialog[data-screen=solo] .deploy-row{margin:7px 0 0}
+}
+@container panel (min-width:530px) and (max-height:405px){
+  #dialog[data-screen=solo]{
+    --pad:clamp(4px,1.65cqh,8px);--control:clamp(24px,8.55cqh,34px);
+    font-size:clamp(12px,3.6cqh,14px);border-width:4px
+  }
+  #dialog[data-screen=solo] header{border:0;padding:0;margin:0 0 3px}
+  #dialog[data-screen=solo] header button{height:clamp(26px,8.8cqh,34px)}
+  #dialog[data-screen=solo] .commanders .army-select button,
+  #dialog[data-screen=solo] .nations .nation{min-height:clamp(42px,13cqh,49px);height:auto}
+  #dialog[data-screen=solo] .brief{margin-top:4px}
+  #dialog[data-screen=solo] .brief>div:first-child{gap:3px}
+  #dialog[data-screen=solo] .brief .map{min-height:38px}
+  #dialog[data-screen=solo] .brief .map-choices{margin:0}
+  #dialog[data-screen=solo] .brief .seg{margin:0;gap:3px}
+  #dialog[data-screen=solo] .brief .seg button{min-height:var(--control);padding:1px}
+  #dialog[data-screen=solo] .brief .map-choices .seg button{min-height:clamp(22px,7.5cqh,31px)}
+  #dialog[data-screen=solo] .brief>div:last-child{display:grid;gap:3px;align-content:start}
+  #dialog[data-screen=solo] .switch-rule{margin:0;min-height:var(--control);padding:0}
+  #dialog[data-screen=solo] .land-match{
+    display:grid;grid-template-columns:2.2em 1fr;align-items:center;gap:4px;
+    margin:0;padding:0;border:0
+  }
+  #dialog[data-screen=solo] .land-match b{letter-spacing:0;text-align:center;margin:0;line-height:1.2}
+  #dialog[data-screen=solo] .brief>div:last-child p:last-child{margin:0;font-size:.9em;line-height:1.25}
+  #dialog[data-screen=solo] .deploy-row{margin:5px 0 0;padding:0}
+  #dialog[data-screen=solo] .deploy-row button{min-height:clamp(32px,10cqh,39px)}
+}
+
+/* Keep room status and launch actions pinned while scrolling only seats. */
+@media (orientation:landscape){
+  #dialog[data-screen=lobby]:has(.briefing){display:flex;flex-direction:column}
+  #dialog[data-screen=lobby] #invitePanel{position:absolute;overflow:auto}
+  #dialog[data-screen=lobby] :is(header,.room-footer){flex:none}
+  #dialog .briefing{min-height:0;grid-template-rows:minmax(0,1fr)}
+  #dialog .briefing #officers{
+    min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
+    scrollbar-width:thin;scrollbar-color:#82939a #0f171b
+  }
+  #dialog .briefing :is(.roster-presets,.roster-head,.mission,.opening,.land-start){flex:none}
+}
+@container panel (max-height:460px){
+  #dialog[data-screen=lobby]:has(.briefing){
+    --control-h:clamp(28px,9.45cqh,36px);--pad:clamp(4px,1.6cqh,8px);
+    --gap:clamp(3px,1cqh,5px);--slot-h:clamp(35px,12cqh,48px);
+    border-width:3px;font-size:clamp(12px,3.7cqh,14px)
+  }
+  #dialog[data-screen=lobby] header{padding-bottom:3px;margin:0 0 3px}
+  #dialog[data-screen=lobby] header button{height:var(--control-h)}
+  #dialog .room-footer{padding-top:4px;margin-top:4px;gap:5px}
+  #dialog .briefing{grid-template-columns:minmax(0,35fr) minmax(0,65fr);gap:7px}
+  #dialog .briefing .map{min-height:42px}
+  #dialog .briefing :is(.roster-head,.flag .insignia,.call-sign small){display:none}
+  #dialog .briefing .land-start{flex-direction:row}
+  #dialog .land-start b{width:2.2em;white-space:normal;text-align:center;line-height:1.15;align-self:center;letter-spacing:0}
+  #dialog .briefing .officer{--control-h:calc(var(--slot-h) - 5px)}
+  #dialog .expanded-roster{--slot-h:clamp(36px,10.5cqh,48px)}
+  #dialog .expanded-roster #officers{max-height:calc(5*var(--slot-h) + 4*var(--gap))}
+}
+
+/* The map sits beside the field in the DOM. Its canvas and close button
+   need the same top offset as the playing surface, also in fullscreen. */
+#match #chart{
+  position:absolute;padding:4px max(6px,var(--right)) max(5px,var(--bottom)) max(6px,var(--left))
+}
+#match #chart section{
+  display:flex;flex-direction:column;max-height:100%;max-width:100%;min-height:0
+}
+#match #chart section :is(header,#alliance){flex:none}
+#match #chart #theatre{min-height:0;flex-shrink:1}
+@media (max-height:520px){
+  #match #chart header button{height:32px}
+  #match #chart header{padding-bottom:3px}
+  #match #chart header strong{font-size:clamp(12px,1.9vw,16px)}
+}
+
+@container panel (max-height:329px){
+  #dialog .expanded-roster #officers{max-height:calc(4*var(--slot-h) + 3*var(--gap))}
+}
+
+/* The version line used to collide with the manual button under an inset. */
+#menu{container:menu / size}
+@container menu (max-height:460px){
+  #menu .menu-column{--m:clamp(6px,1.9cqh,8.75px);min-width:205px;top:50%}
+  #menu .choice{height:11cqh;min-height:35px}
+  #menu footer{left:auto;width:max-content;max-width:42%;gap:.52em}
+  #menu footer i{display:none}
+}
+@container menu (max-height:340px){
+  #menu footer{display:none}
+  #menu nav{margin-top:2cqh}
+}
+@media(min-height:621px){
+  #match #support button{min-height:calc(4em + 14px)}
+}
+@media(max-height:620px){
+  #match #tabs button{padding:0;gap:1px}
+  #match #tabs button .glyph,#match #tabs button[data-value=navy] svg{height:clamp(13px,4.2vh,18px);max-height:50%}
+}
+
+/* Short handset layouts with a manually increased top clearance. */
+@container panel (max-height:305px){
+  #overlay #dialog:is([data-screen=solo],[data-screen=settings],[data-screen=lobby]){max-height:calc(100% - 4px)}
+  #dialog[data-screen=solo]{--pad:4px;--control:24px}
+  #dialog[data-screen=solo] .brief>div:last-child,#dialog[data-screen=solo] .brief .seg{gap:2px}
+  #dialog[data-screen=solo] .deploy-row{margin-top:3px}
+  #dialog[data-screen=settings]{--pad:4px;gap:2px 12px}
+  #dialog[data-screen=settings] .settings-controls{column-gap:12px}
+  #dialog[data-screen=settings] .settings-controls input{height:clamp(25px,9.3cqh,28px)}
+}
+@container panel (max-height:286px){
+  #dialog[data-screen=solo] .commanders .army-select button,
+  #dialog[data-screen=solo] .nations .nation{min-height:39px;padding-block:0}
+  #dialog[data-screen=solo] .brief>div:last-child p:last-child{display:none}
+  #dialog[data-screen=solo] .brief .map{min-height:29px}
+  #dialog[data-screen=solo] .brief .map-choices .seg button{min-height:21px}
+  #dialog[data-screen=lobby]:has(.briefing),#dialog .expanded-roster{--slot-h:34px}
+}

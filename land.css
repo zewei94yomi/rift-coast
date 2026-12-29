@@ -1,0 +1,54 @@
+/* Land formations, specialist portraits and the independent defensive line. */
+#dialog[data-screen=solo]{width:min(900px,97vw)}
+#dialog[data-screen=solo] .brief{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+#dialog[data-screen=solo] .map-choices .seg{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+#dialog[data-screen=solo] .map-choices .seg [data-act=seed]:nth-child(n+11){grid-row:1;box-shadow:var(--bevel),inset 0 -2px #90dbac}
+#dialog[data-screen=solo] .map-choices .seg [data-act=seed]{padding:.45em .05em}
+#dialog .land-match{margin:.95em 0 .6em;padding-top:.8em;border-top:1px solid #68828a61}
+#dialog .land-match b{display:block;color:#ffdb82;font-weight:700;font-size:.9em;margin-bottom:6px;letter-spacing:.12em}
+#dialog .land-match .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#dialog .land-match .seg button{font:bold .96em var(--mono);letter-spacing:.05em;min-height:34px;padding:4px}
+#dialog .land-match .seg button.active{color:#fff5da}
+#match #catalog .elite-portrait{position:absolute;inset:0;background:radial-gradient(ellipse at 40% 24%,#9db8c6,#465e71 53%,#141e29 92%)}
+#match[data-faction=soviet] #catalog .elite-portrait{background:radial-gradient(ellipse at 40% 24%,#e7b377,#985a46 53%,#321d1b 92%)}
+#match #catalog .elite-portrait:before{content:'';position:absolute;inset:0;background:var(--grain),repeating-linear-gradient(135deg,#03040917 0 2px,transparent 2px 5px)}
+#match #catalog .elite-portrait img{position:absolute;top:2%;left:4%;width:92%;height:68%;object-fit:contain;filter:drop-shadow(1px 3px 1px #0408099c)}
+#match #catalog .elite-portrait em{position:absolute;top:1px;left:1px;padding:1px 3px;border-left:2px solid #ffd578;background:#050b10db;color:#ffe0a0;font:bold clamp(9px,4.1cqw,11px) system-ui}
+#match #catalog .elite-portrait+.sweep+.item-name{font-size:clamp(10px,4.3cqw,13px);letter-spacing:-.06em}
+body .miniature.extra-model{object-fit:contain;background:none}
+#match #queues .line.ready b{color:#fbedaf}
+#match #orders button[data-act=paradrop]{background:var(--choice)}
+#match #orders button[data-act=demolish].active{background:#b54627}
+@media(max-height:620px){
+ #dialog[data-screen=solo]{--pad:7px;font-size:13px;max-height:calc(100% - 6px - var(--top) - var(--bottom))}
+ #dialog[data-screen=solo] .brief .map{height:clamp(50px,19vh,104px)}
+ #dialog[data-screen=solo] .map-choices .seg{gap:2px}
+ #dialog[data-screen=solo] .map-choices .seg [data-act=seed]{padding:1px;min-height:clamp(22px,6.8vh,33px)}
+ #dialog[data-screen=solo] .land-match{margin:5px 0;padding-top:4px}
+ #dialog[data-screen=solo] .land-match b{margin-bottom:3px}
+ #dialog[data-screen=solo] .land-match .seg button{min-height:26px;padding:3px}
+ #dialog[data-screen=solo] .row{margin-top:6px}
+ #dialog[data-screen=solo] .army-select button{min-height:34px;padding:4px}
+ #match #queues:has(#line-navy:not([hidden])) .line.empty#line-defense{display:none}
+ #match #queues:has(#line-navy:not([hidden])) .line{height:clamp(24px,7.7vh,36px)}
+ #match #orders:has([data-act=demolish]) .summary{max-width:70px;overflow:hidden}
+}
+@media(max-height:380px){
+ #dialog[data-screen=solo] .brief .map{height:48px}
+ #dialog[data-screen=solo] #difficulty{display:none}
+ #dialog[data-screen=solo] .brief .seg{margin:2px 0}
+ #dialog[data-screen=solo] .brief>div:nth-child(2)>p{font-size:10px}
+ #dialog[data-screen=solo] .army-select button{height:31px;min-height:30px}
+ #dialog[data-screen=solo] [data-act=deploy]{min-height:29px;padding:4px}
+ #dialog[data-screen=solo] .land-match{margin:3px 0;padding:0;border:0}
+ #dialog[data-screen=solo] .land-match .seg button{min-height:24px}
+}
+@media(orientation:portrait){#dialog[data-screen=solo] .brief{grid-template-columns:1fr}}
+/* Stack the quick bar above long command rows on compact phones. */
+@container (max-width: 488px){
+ #match #field:has(#orders [data-act=demolish]) #quick{bottom:calc(max(var(--bottom),var(--pad)) + 51px)}
+ #match #orders:has([data-act=demolish]) .summary{display:none}
+}
+@container (max-width: 370px){
+ #match #orders:has([data-act=demolish]) button{min-width:34px;padding-inline:1px}
+}
