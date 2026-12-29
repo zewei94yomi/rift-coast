@@ -13,7 +13,7 @@ import {World,clamp,project,building} from './world.js'
 import {Minimap} from './minimap.js'
 import {EdgeScroll} from './edges.js'
 import {createOrePillars,cornerPoint,isLand} from './map.js'
-import {sound,settings,radio,respond,stopRadio} from './audio.js'
+import {sound,settings,radio,respond,stopRadio,stopCombat} from './audio.js'
 
 
 const $=id=>document.getElementById(id)
@@ -44,23 +44,6 @@ export const types={
   unit:['rifle','rocket','sniper','heavy','commando','engineer','sharpshooter','para','radTrooper','grenadier','saboteur'],
   vehicle:['scout','tank','harvester','mcv','assault','aa','arty','heli','fighter','falcon','blastCar','blastTank','tankHunter'],
   navy:['cutter','destroyer','cruiser','transport','submarine','carrier']
-}
-function weaponSound(type,red){
-  if(red&&['turret','commando'].includes(type))return 'arc'
-  if(red&&['heavy','bunker'].includes(type))return 'flame'
-  if(!red&&['heavy','assault','cruiser','beamTower'].includes(type))return 'laser'
-  if(['rocket','destroyer',...(red?['heli','arty']:['aa','fighter','flak'])].includes(type))return 'rocket'
-  if(['rifle','scout','mcv','harvester'].includes(type)||!red&&['heli','bunker','commando','cutter'].includes(type))return 'fire'
-  if(type==='radTrooper')return 'arc'
-  if(type==='saboteur')return 'impact'
-  if(type==='grenadier'||type==='tankHunter')return 'heavy'
-  if(type==='falcon')return 'rocket'
-  if(type==='siegeGun')return 'impact'
-  if(type==='para'||type==='sharpshooter')return 'fire'
-  if(type==='submarine')return 'sonar'
-  if(type==='transport')return 'fire'
-  if(type==='cruiser'||type==='assault')return 'impact'
-  return 'heavy'
 }
 const queueNames={build:'建造',defense:'防御',unit:'步兵',vehicle:'载具',navy:'海军'}
 const rallyTypes=['barracks','factory','airfield','shipyard']
@@ -176,6 +159,7 @@ export class Battle {
     $('placement').hidden=$('hint').hidden=true
     // Release large backing stores before allocating another battlefield on mobile.
     this.world.destroy()
+    stopCombat()
     stopRadio()
     $('alarm').hidden=true
     $('catalog').replaceChildren()
@@ -203,7 +187,7 @@ export class Battle {
     return this.selection.some(e=>e.id!==this.hover&&this.def(e.type).range)?this.hover:null
   }
   issue(cmd){
-    if(this.over)return false
+    if(this.over||this.g.winner!=null)return false
     if(this.send){this.send(cmd);return true}
     const result=command(this.g,this.player,cmd)
     if(result!==true){this.toast(result);sound('warn');return false}
@@ -1480,7 +1464,7 @@ export class Battle {
       }
       if(!mine&&!visible(g,this.player,e.x,e.y)&&(e.tx==null||!visible(g,this.player,e.tx,e.ty)))continue
       if(mine&&e.kind==='restored'){sound('deploy');this.toast(e.type==='bridge'?'桥梁修复 · 恢复通行':'工程师已修复建筑')}
-      if(e.kind==='collapse'||e.kind==='cleared'){sound('blast');if(e.kind==='collapse')this.toast('桥梁已断 · 派工程师抢修')}
+      if(e.kind==='collapse')this.toast('桥梁已断 · 派工程师抢修')
       if(mine&&e.kind==='dropBlocked')this.toast('空投区被封锁，已退还支援能量')
       if(mine&&e.kind==='veteran'){
         radio('ace',1)
@@ -1510,16 +1494,10 @@ export class Battle {
         this.warn({x:e.tx,y:e.ty},base?'基地遇袭':'前线交火',4)
         radio(base?'alarm':'attack',3)
       }
-      const p=w.to(e)
-      if(p.x<-100||p.y<-100||p.x>w.w+100||p.y>w.h+100)continue
-      const pan=2*p.x/w.w-1
-      if(e.kind==='sortie')sound('flyby',pan)
-      if(e.kind==='explosion'||e.kind==='barrage'||e.kind==='bomb'||e.kind==='intercept')sound('blast',pan)
-      if(e.kind==='shot'){
-        const soviet=g.factions[e.owner]==='soviet'
-        sound(weaponSound(e.type,soviet),pan)
+      if(e.kind==='deposit'&&mine){
+        const p=w.to(e)
+        if(p.x>=-100&&p.y>=-100&&p.x<=w.w+100&&p.y<=w.h+100)sound('money',2*p.x/w.w-1)
       }
-      if(e.kind==='deposit'&&mine)sound('money',pan)
     }
     if(this.alarm){
       const left=Math.ceil(this.alarm.until-t)

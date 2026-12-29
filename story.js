@@ -187,7 +187,7 @@ const atlases={
 export function sceneFor(id){
   const [file,ids]=Object.entries(atlases).find(([,ids])=>ids.includes(id))
   const index=ids.indexOf(id)
-  return {url:'assets/story/'+file+'.png',col:index%2,row:index>>1}
+  return {url:'assets/story/'+file+'.webp',col:index%2,row:index>>1}
 }
 function art(index){
   const {url,col,row}=sceneFor(fronts[front].ids[index])

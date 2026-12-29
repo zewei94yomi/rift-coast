@@ -654,9 +654,19 @@ function frame(ms){
   clockTime=ms
   if(battle&&!battle.over){
     if(portrait.matches&&!room&&!mode)pause()
-    if((!mode||room)&&(!paused()||battle.g.winner!=null))battle.advance(delta,ms)
+    if(battle.endFrame){
+      // Finish only the visible final collapse. The winning snapshot, game
+      // clock, score and LAN state remain fixed while the debris settles.
+      battle.world.finishTime+=(room?1.5:settings.speed)*delta
+      battle.world.paint(battle,delta)
+    }else if((!mode||room)&&(!paused()||battle.g.winner!=null))battle.advance(delta,ms)
     if(mode==='situation'&&room&&ms-reportAt>500)refreshReport()
-    if(battle.g.winner!=null){battle.over=true;musicOn(false);result()}
+    if(battle.g.winner!=null){
+      if(!battle.endFrame&&!mode&&!battle.reduced&&battle.world.visibleCollapse())battle.endFrame=ms+1700
+      if(!battle.endFrame||battle.world.finishTime>=1.61||ms>=battle.endFrame||mode){
+        battle.over=true;musicOn(false);result()
+      }
+    }
   }
   requestAnimationFrame(frame)
 }

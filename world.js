@@ -9,7 +9,12 @@ import {drawEntity,drawBeacon,muzzle,prepareModels} from './sprites.js'
 import {Terrain} from './terrain.js'
 import {facing} from './map.js'
 import {bridgeSpans, terrainTarget} from './demolition.js'
-import {settings} from './audio.js'
+import {settings,combatSound} from './audio.js'
+import {ruin,ruinFloor} from './ruins.js'
+import {ordnance} from './ordnance.js'
+import {thrust,bombing,fallingAircraft} from './airpower.js'
+import {SoundStage,planRound,trimEffects} from './engagement.js'
+
 const heights={transport:44,submarine:34,carrier:66,shipyard:105,lab:108,superweapon:126,flak:63,bunker:38,beamTower:91,depot:72,mcv:49,assault:51,aa:52,fighter:94,cutter:37,destroyer:59,cruiser:61,heavy:36,commando:37,sniper:36,hq:180,power:123,refinery:139,barracks:83,factory:118,radar:115,airfield:134,turret:65,wall:46,heli:80,rifle:34,rocket:34,harvester:39}
 Object.assign(heights,{blastTank:43,blastCar:41,engineer:39,radTrooper:40,siegeGun:84,falcon:101,para:37,sharpshooter:40,grenadier:42,saboteur:42,tankHunter:50})
 function modelTop(e){
@@ -213,9 +218,11 @@ function opticalPulse(c,e,t,low){
     }
   }
 }
-function tracer(c,e,t,low){
+function tracer(c,e,t,low,reduced){
+  if(e.profile?.kind==='bomb')return bombing(c,e,t,low,reduced)
+  if(ordnance(c,e,t,low,reduced))return
   if(e.type==='beamTower')return opticalPulse(c,e,t,low)
-  const {p,end,flight,light,arc}=e
+  const {p,end,flight}=e
   const k=clamp(t/flight,0,1),dx=end.x-p.x,dy=end.y-p.y
   if(e.type==='radTrooper'){
     c.save()
@@ -224,13 +231,6 @@ function tracer(c,e,t,low){
     line(c,p.x,p.y,end.x,end.y,'#dfffa7',2)
     ellipse(c,end.x,end.y,6+22*k,'#caff3230','#d5ff52',2)
     c.restore()
-    return
-  }
-  if(e.type==='submarine'){
-    const a=clamp(t/.42,0,1),x=p.x+a*dx,y=p.y+a*dy
-    if(a===1){splash(c,end,(t-.42)/.28,e.id,low);return}
-    for(const dir of [-1,1])line(c,x,y,x-dx*.18+dy*.02*dir,y-dy*.18-dx*.006*dir,'#b3f2ffb3',2)
-    line(c,x,y,x-dx*.035,y-dy*.035,'#e1fbff',4)
     return
   }
   if(t<flight){
@@ -275,84 +275,28 @@ function tracer(c,e,t,low){
       stamp(c,'flash',end.x,end.y,20)
       return
     }
-    const x=p.x+dx*k,y=p.y+dy*k-4*arc*k*(1-k)
-    const left=Math.max(0,k-Math.min(.4,(light?28:39)/(Math.hypot(dx,dy)+1)))
-    const a=p.x+dx*left,b=p.y+dy*left-4*arc*left*(1-left)
-    if(arc&&!low)for(let j=0;j<8;j++){
-      const f=k*j/8
-      puff(c,'steam',p.x+dx*f,p.y+dy*f-4*arc*f*(1-f),11-j*.72,.16+j*.066,f,j)
-    }
-    if(e.type==='tankHunter'){
-      // A straight, thin white-hot dart with a short golden wake.
-      line(c,a,b,x,y,'#ffc3459e',6)
-      line(c,a,b,x,y,'#fffbe7',2.2)
-      stamp(c,'flash',x,y,9)
-      if(t<.085)stamp(c,'flash',p.x,p.y,39,1-t/.085)
-      if(!low)stamp(c,'smoke',p.x,p.y-9*k,10+18*k,.6*(1-k))
-      return
-    }
-    if(e.type==='grenadier'){
-      line(c,a,b,x,y,'#ffda747f',2.3)
-      c.beginPath();c.arc(x,y,3.5,0,tau)
-      c.fillStyle='#ffce54';c.fill()
-      c.strokeStyle='#412e21';c.lineWidth=1.5;c.stroke()
-      if(t<.08)stamp(c,'flash',p.x,p.y,17,1-t/.08)
-      return
-    }
-    line(c,a,b,x,y,light?'#ffb43da8':'#d64c16a6',light?3:6)
-    line(c,a,b,x,y,'#fff5ae',light?1.5:2.7)
-    stamp(c,'flash',x,y,light?6:12)
-    if(e.salvo){
-      const offset=arc?12:7
-      line(c,a+offset,b+4,x+offset,y+4,'#ed7031bd',4)
-      line(c,a+offset,b+4,x+offset,y+4,'#fffacd',1.7)
-      stamp(c,'flash',x+offset,y+4,10)
-    }
-    if(t<.105)stamp(c,'flash',p.x,p.y,(light?15:33)*(1-t/.17))
   }else{
     const u=(t-flight)/.21
-    if(u>=1)return
-    if(e.type==='grenadier'){
-      const r=(.3+.7*u)*DEFS.grenadier.splash*40*rt2
-      stamp(c,'dust',end.x,end.y,r,.66*(1-u),r*.5)
-      if(!low)stamp(c,'smoke',end.x,end.y-22*u,12+18*u,.74*(1-u))
-    }
-    stamp(c,'flash',end.x,end.y,(light?17:31)*(1-u*.65),1-u)
-    if(!light&&!low){
-      for(let j=0;j<5;j++){
-        const a=j*2.4+e.id,dx=31*Math.cos(a),dy=23*Math.sin(a)-16
-        line(c,end.x+dx*u,end.y+dy*u,end.x+dx*(u+.16),end.y+dy*(u+.16),'#ffe279',1.6)
-      }
-    }
+    if(u<1)stamp(c,'flash',end.x,end.y,23*(1-u*.65),1-u)
   }
 }
 function wreck(c,e,t,low){
-  if(e.water||t<0)return
+  if(t<0||e.water||DEFS[e.type]?.flying)return
+  if(e.kind==='explosion'&&!DEFS[e.type].infantry)return ruinFloor(c,e,t,low)
   const {x,y}=e.p
-  const type=DEFS[e.type],big=type?.kind==='building',ground=e.kind==='barrage'
-  const r=ground?37:type?.infantry?13:(type?.size||1)*29
+  const ground=e.kind==='barrage',r=ground?37:13
   const alpha=clamp((e.duration-t)/2,0,1)
   stamp(c,'ash',x,y,r*1.35,alpha,r*.68)
-  if(type?.infantry)return
+  if(!ground)return
   c.save()
   c.translate(x,y);c.globalAlpha=alpha
-  for(let i=0;i<(low?4:big?24:9);i++){
+  for(let i=0;i<(low?4:9);i++){
     const a=i*2.4+e.id,dist=r*(.36+.52*Math.sin(i*5.2))
     const px=Math.cos(a)*dist,py=Math.sin(a)*dist*.5,size=r*(.03+(i%4)*.022)
     c.fillStyle=i%2?'#302f2e':'#181e22';c.fillRect(px,py,size*1.8,size)
     c.fillStyle='#76604e';c.fillRect(px,py,size,1.5)
   }
-  if(!big&&!ground){
-    // A low broken hull, with the barrel resting off-axis.
-    c.rotate(.18*Math.cos(e.id))
-    c.fillStyle='#272827';c.fillRect(-17,-8,34,11)
-    c.fillStyle='#554b40';c.fillRect(-13,-14,26,8)
-    c.fillStyle='#312b28';c.fillRect(-8,-17,15,8)
-    line(c,2,-14,17,-9,'#1e2424',3)
-    line(c,-15,-9,-7,-9,'#ac6938',1.5)
-  }
   c.restore()
-  if(!ground&&t<3.3)plume(c,x,y-12,(1-t/3.3)*Math.min(19,r*.36),t,e.id,low)
 }
 function rankMark(c,x,y,z,rank){
   c.save();c.translate(x,y);c.scale(1/z,1/z)
@@ -414,8 +358,8 @@ function beacon(c,b,z,t,low,units,teams){
   label(c,0,-124-12/z,z,status,color)
   c.restore()
 }
-const eventDuration={loss:.85,link:.33,detonation:1.6,collapse:1.5,cleared:.86,restored:1.8,bomb:1.6,intercept:.7,landed:.65,super:4.8,shot:.62,explosion:10,barrage:6,capture:1.4,veteran:1.4,deposit:1.6,build:.85,drop:1.4}
-function effect(c,e,t,z,low,teams,reduced=false){
+const eventDuration={loss:.85,link:.33,detonation:1.6,collapse:1.5,cleared:.86,restored:1.8,bomb:1.6,intercept:2.2,landed:.65,super:4.8,shot:.62,explosion:10,barrage:6,capture:1.4,veteran:1.4,deposit:1.6,build:.85,drop:1.4}
+function effect(c,e,t,z,low,teams,reduced=false,faction){
   const age=t-e.time,p=e.p
   if(age<0||age>=e.duration)return
   switch(e.kind){
@@ -455,15 +399,17 @@ function effect(c,e,t,z,low,teams,reduced=false){
       return
     }
     case 'link':
-    case 'shot':return tracer(c,e,age,low)
-    case 'intercept':return burst(c,{x:p.x,y:p.y-65},29,age/.7,e.id,low)
+    case 'shot':return tracer(c,e,age,low,reduced)
+    case 'intercept':return fallingAircraft(c,e,age,low,reduced,teams[e.owner],faction)
     case 'landed':return dust(c,p,age/.65,26,low)
-    case 'bomb':
+    case 'bomb':return bombing(c,e,age,low,reduced)
     case 'barrage':return impact(c,e,age,57,low,reduced)
     case 'explosion':{
       const d=DEFS[e.type]
       if(d.infantry)return burst(c,p,17,age/.79,e.id,low)
-      return impact(c,e,age,Math.min(116,d.size*36),low,reduced)
+      if(d.flying)return fallingAircraft(c,e,age,low,reduced,teams[e.owner],faction)
+      if(e.water&&d.kind!=='building')return impact(c,e,age,58,low,reduced)
+      return ruin(c,e,age,low,reduced,teams[e.owner],faction)
     }
     case 'drop':return touchdown(c,e,age,z,low,reduced)
     case 'capture':{
@@ -521,6 +467,12 @@ export class World {
     this.lastFog=-1
     this.lastEvent=0
     this.effects=[]
+    this.stage=new SoundStage()
+    this.pendingLoss=[]
+    this.finishTime=0
+    this.waterAt=(x,y)=>this.terrain.map[Math.floor(x)+this.size*Math.floor(y)]==='water'
+    this.budget=0
+    this.throttle=false
     this.tracks=[]
     this.shells=new Map()
     this.recoil=new Map()
@@ -672,32 +624,42 @@ export class World {
         this.shells.set(s.id,barrageShells(s).map(k=>({...project(k),owner:k.owner,time:k.time})))
       }
       this.effects=this.effects.filter(e=>g.time-e.time<e.duration)
+      this.pendingLoss=this.pendingLoss.filter(hit=>hit.time>g.time)
+      const arrivals=new Map()
       for(const e of g.events){
         if(e.id<=this.lastEvent)continue
         this.lastEvent=e.id
         const duration=eventDuration[e.kind]
-        if(!duration||e.kind==='loss'&&!settings.damageNumbers||e.kind==='deposit'&&(e.owner!==this.owner||!e.value))continue
+        if((!duration&&e.kind!=='sortie')||e.kind==='deposit'&&(e.owner!==this.owner||!e.value))continue
         if(e.kind!=='super'&&e.kind!=='capture'&&e.kind!=='barrage'&&e.kind!=='drop'&&e.owner!==this.owner&&
            !visible(g,this.owner,e.x,e.y)&&(e.tx==null||!visible(g,this.owner,e.tx,e.ty)))continue
         const item=e.kind==='shot'||e.kind==='link'?shotEvent(e,g):{...e,p:project(e),red:g.factions[e.owner]==='soviet'}
+        if(e.kind==='sortie'){this.stage.add(item);continue}
+        item.duration=duration
+        if(e.kind==='shot'||e.kind==='bomb'){
+          planRound(item,this.waterAt)
+          arrivals.set(e.id,item)
+        }else if(e.cause!=null){
+          const round=arrivals.get(e.cause)
+          if(round?.profile)item.time+=round.flight
+        }
         if(e.kind==='loss'){
+          if(item.time>g.time)this.pendingLoss.push(item)
+          if(!settings.damageNumbers)continue
           item.friendly=friendlyTo(e.owner,this.owner,g)
           item.offset=(e.id%3)-1
         }
         if(e.kind==='super')item.radius=superFor(g,e.owner).radius
         if(e.kind==='shot')this.recoil.set(e.source,e.time)
-        if(['barrage','explosion','super','bomb'].includes(e.kind))item.water=this.terrain.map[Math.floor(e.x)+this.size*Math.floor(e.y)]==='water'
-        item.duration=duration
+        if(e.kind==='barrage'||e.kind==='explosion'||e.kind==='super'||e.kind==='intercept')item.water=this.waterAt(e.x,e.y)
+        this.stage.add(item)
         this.effects.push(item)
       }
       // Bound work even when many units are firing simultaneously.
-      if(this.effects.length>240){
-        let excess=this.effects.length-240
-        this.effects=this.effects.filter(e=>e.kind==='super'||e.kind==='drop'||e.kind==='barrage'||excess--<=0).slice(-240)
-      }
+      this.effects=trimEffects(this.effects)
     }else this.elapsed+=delta*(b.send?1.5:1)
     this.fraction=b.send?clamp(this.elapsed/this.span,0,1):clamp((b.accum??this.elapsed)/.05,0,1)
-    this.time=g.time+this.fraction*(b.send?this.span:.05)
+    this.time=g.time+(this.finishTime||this.fraction*(b.send?this.span:.05))
   }
   fogOfWar(g){
     if(g.time-this.lastFog>.09){
@@ -830,7 +792,9 @@ export class World {
   }
   health(e,b){
     const {x,y}=project(e),z=this.zoom,c=this.c,def=defFor(b.g,e.owner,e.type)
-    const r=clamp(e.hp/maxHp(b.g,e),0,1)
+    let hp=e.hp
+    for(const hit of this.pendingLoss)if(hit.source===e.id&&hit.time>this.time)hp+=hit.value
+    const r=clamp(hp/maxHp(b.g,e),0,1)
     const w=Math.max(23/z,building(e)?def.size*34:def.infantry?25:37),h=4/z
     const top=y-modelTop(e)-10/z
     c.fillStyle='#0d1820';c.fillRect(x-w/2-1/z,top-1/z,w+2/z,h+2/z)
@@ -892,6 +856,7 @@ export class World {
     if(e.type==='mcv'&&this.terrain.map[Math.floor(e.x)+Math.floor(e.y)*this.size]==='water')model={...model,afloat:true}
     if(e.type==='submarine')model={...model,dived:!(e.revealedUntil>t)}
     if(e.type==='transport')model={...model,ashore:!['water','bridge'].includes(this.terrain.map[Math.floor(e.x)+Math.floor(e.y)*this.size])}
+    if(d.flying)thrust(c,e,t,b.g.factions[e.owner]==='soviet',low,b.reduced)
     drawEntity(c,model,t,this.teams[e.owner],low,b.g.factions[e.owner])
     if(!low&&!b.reduced&&(e.repairing||e.servicedUntil>t)){
       const f=(t*2.34+e.id*.43)%1
@@ -966,22 +931,56 @@ export class World {
       label(c,clamp(p.x,v.left+88/z,v.right-88/z),p.y-34/z<v.top+18/z?p.y+36/z:p.y-34/z,z,text,color)
     }
   }
+  visibleCollapse(){
+    const v=this.view
+    return this.effects.some(e=>e.kind==='explosion'&&DEFS[e.type].kind==='building'&&e.type!=='wall'&&
+      e.time>=this.game.time-.12&&e.p.x>=v.left&&e.p.x<=v.right&&e.p.y>=v.top&&e.p.y<=v.bottom)
+  }
   paint(b,delta=0){
     const g=b.g,c=this.c,z=this.zoom,v=this.view
     this.update(b,delta)
-    const t=this.time, low=!!b.interacting||!!b.pinch||z<.4
+    const t=this.time
+    this.stage.advance(t,v,combatSound,b.send?1.5:settings.speed)
+    // Hysteresis avoids changing detail back and forth around a single slow frame.
+    if(delta>0&&delta<.16){
+      this.budget=clamp(this.budget+(delta>.038?2:delta<.029?-1:0),0,18)
+      if(this.budget>=12)this.throttle=true
+      else if(this.budget<=2)this.throttle=false
+    }
+    const low=this.throttle||!!b.interacting||!!b.pinch||z<.4
     const show=(p,pad=196)=>p.x>v.left-pad&&p.x<v.right+pad&&p.y>v.top-pad&&p.y<v.bottom+pad
     c.setTransform(this.dpr,0,0,this.dpr,0,0)
     c.save()
     c.scale(z,z);c.translate(-v.left,-v.top)
+    // One damped impulse for the strongest nearby heavy impact. Never
+    // accumulate recoil across a salvo or disturb a targeting gesture.
+    if(!b.reduced&&!low&&!b.drag&&!b.mode&&!b.place&&!b.box){
+      let force=0,phase=0
+      for(const e of this.effects){
+        const buildingFall=e.kind==='explosion'&&DEFS[e.type].kind==='building'&&e.type!=='wall'
+        const bomb=e.profile?.kind==='bomb'
+        if(!buildingFall&&!bomb&&e.kind!=='detonation')continue
+        const age=t-e.time-(buildingFall?.55:bomb?e.flight:0)
+        const at=bomb?e.end:e.p
+        if(age<0||age>.33||!show(at,0))continue
+        const strength=(buildingFall?2.2:bomb?1.5:1.85)*Math.exp(-age*10)
+        if(strength>force){force=strength;phase=age*62}
+      }
+      if(force>.02)c.translate(Math.sin(phase*.67)*force/z,-Math.cos(phase)*force/z)
+    }
     this.terrain.draw(c,v,t,g.ores,this.alive,low)
     if(z>.4&&this.tracks.length)tracks(c,this.tracks,t,show)
-    const fx=this.effects.filter(e=>show(e.p,e.kind==='super'?Math.max(540,e.radius*40*rt2):196)||(e.end&&show(e.end)))
+    const fx=this.effects.filter(e=>show(e.p,e.kind==='super'?Math.max(540,e.radius*40*rt2):196)||(e.end&&
+      (show(e.end)||Math.max(e.p.x,e.end.x)>=v.left&&Math.min(e.p.x,e.end.x)<=v.right&&
+      Math.max(e.p.y,e.end.y)>=v.top&&Math.min(e.p.y,e.end.y)<=v.bottom+150)))
     // Long-lived craters are cheap. Reduce airborne debris only for dense
     // concurrent bursts, without thinning the sight or suppressing a strike.
-    let bursts=0
-    for(const e of fx)if(t-e.time<1.6&&['bomb','barrage','explosion','detonation'].includes(e.kind))bursts++
-    const sparse=low||bursts>(this.coarse?7:15)
+    let bursts=0,shots=0
+    for(const e of fx){
+      if(e.kind==='shot')shots++
+      if(t-e.time<1.6&&(e.kind==='bomb'||e.kind==='barrage'||e.kind==='explosion'||e.kind==='detonation'))bursts++
+    }
+    const sparse=low||bursts>(this.coarse?7:15)||shots>(this.coarse?22:40)
     for(const e of fx)if(e.kind==='explosion'||e.kind==='barrage')wreck(c,e,t-e.time,sparse)
     else if(e.kind==='super'&&e.red&&!e.water)stamp(c,'ash',e.p.x,e.p.y,170,Math.max(0,1-(t-e.time)/4),85)
     this.fogOfWar(g)
@@ -1034,6 +1033,15 @@ export class World {
     if(g.beacon&&show(project(g.beacon),258))beacon(c,g.beacon,z,t,low,list,this.flags)
     const forceHover=b.forceHover
     for(const e of list)this.drawModel(e,b,low,forceHover)
+    // Casualties no longer take orders, but their last pose remains visible
+    // during shell travel. They never enter the live hit-test list.
+    for(const e of fx)if(e.time>t&&(e.kind==='explosion'||e.kind==='intercept')){
+      c.save()
+      c.translate(e.p.x,e.p.y)
+      if(e.kind==='intercept'){c.translate(0,-29);c.scale(.57,.57)}
+      drawEntity(c,e,t,this.teams[e.owner],true,g.factions[e.owner])
+      c.restore()
+    }
     for(const f of g.flights){
       if(f.start>t||!show(project(f),108)||!friendlyTo(f.owner,this.owner,g)&&!visible(g,this.owner,f.x,f.y))continue
       const a=Math.max(0,Math.min(.06,t-g.time)),pos=project({x:f.x+10.5*a*Math.cos(f.angle),y:f.y+10.5*a*Math.sin(f.angle)})
@@ -1041,13 +1049,15 @@ export class World {
       c.save()
       c.translate(pos.x,pos.y-29*h)
       c.scale(.57,.57)
-      drawEntity(c,{...f,moving:true},t,this.teams[f.owner],low,g.factions[f.owner])
+      const plane={...f,moving:true}
+      thrust(c,plane,t,g.factions[f.owner]==='soviet',sparse,b.reduced)
+      drawEntity(c,plane,t,this.teams[f.owner],low,g.factions[f.owner])
       c.restore()
     }
     // Batch particles before bars and command feedback, so health and orders
     // are readable even during the seven impacts of a support strike.
     for(const shells of this.shells.values())for(const s of shells)if(show(s,430))fallingShell(c,s,s.time-t,low,b.reduced)
-    for(const e of fx)if(e.kind!=='loss')effect(c,e,t,z,sparse,e.kind==='capture'?this.flags:this.teams,b.reduced)
+    for(const e of fx)if(e.kind!=='loss')effect(c,e,t,z,sparse,e.kind==='capture'?this.flags:this.teams,b.reduced,g.factions[e.owner])
     // Leave enough vertical space for separate hits in a short burst.
     if(settings.damageNumbers&&fx.length){
       const latest=new Map()

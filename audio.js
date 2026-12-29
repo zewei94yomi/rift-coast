@@ -1,7 +1,8 @@
 import {portrait as unitPortrait} from './portraits.js'
 import {nextReply} from './comms.js'
+import {createCombatMixer} from './combat-sound.js'
 import {lines} from './lines.js'
-let context,sfx,music,voice,track,active=false,transmission
+let context,sfx,combat,music,voice,track,active=false,transmission
 const samples={},played={},recent={}
 export const edgeSpeedRange={min:1.5,max:3.5,step:.1,initial:2.5}
 export const settings={music:26,effects:62,voice:78,mute:false,speed:1.5,bars:false,damageNumbers:false,edge:true,edgeSpeed:edgeSpeedRange.initial,
@@ -23,6 +24,7 @@ try {
 } catch {}
 function mix(){
   if(!context)return
+  if(settings.mute||!settings.effects||document.hidden)stopCombat()
   const volume=m=>settings.mute||document.hidden ? 0 : m/100
   const duck=transmission&&settings.voice>0
   sfx.gain.setTargetAtTime(volume(settings.effects)*(duck?.44:.73),context.currentTime,.035)
@@ -52,6 +54,8 @@ export function unlock(){
     if(!AC)return
     context=new AC()
     sfx=context.createGain()
+    combat=createCombatMixer(context,sfx,{mobile:!!window.matchMedia?.('(pointer:coarse)').matches})
+    if(!settings.mute&&settings.effects)combat.warm()
     voice=context.createGain()
     music=context.createGain()
     const master=context.createDynamicsCompressor()
@@ -64,7 +68,7 @@ export function unlock(){
     voice.connect(filter);filter.connect(master)
     mix()
     for(const key of ['ops',...Object.keys(effects),'battle']){
-      const dir=['blast','fire','battle'].includes(key)?'assets/':'assets/audio/'
+      const dir=['blast','battle'].includes(key)?'assets/':'assets/audio/'
       fetch(dir+key+'.wav').then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)).then(sample=>{
         samples[key]=sample
         if(key==='battle')musicOn(active)
@@ -165,13 +169,45 @@ export function radio(keys,priority=0,unit=null){
 
 // Gain, pitch, minimum interval. A common gate per sound avoids clipping in volleys.
 const effects={
-  blast:[.71,.93,.135],fire:[.28,1,.1],heavy:[.51,1,.21],rocket:[.81,1,.21],
+  blast:[.71,.93,.135],
   deploy:[.86,1,.5],diesel:[.52,1,2.6],radio:[.26,1.18,.65],flyby:[.98,1,1.8]
 }
+// Long support effects can contain more than 100k samples at device rate.
+// Keep their envelopes at 24 kHz and reuse them across battles.
+const sweeps={
+  pulse:[2.55,380,38,.34,.16],impact:[1.48,130,24,.51,.78],
+  horn:[.66,146,143,.22,.016],armed:[.7,380,730,.17,0]
+}
+function sweepBuffer(key){
+  const [seconds,from,to,amp,hiss]=sweeps[key],rate=24000
+  const size=Math.round(rate*seconds)
+  const buffer=context.createBuffer(1,size,rate),channel=buffer.getChannelData(0)
+  let phase=0,smooth=0
+  for(let i=0;i<size;i++){
+    const u=i/size,sec=u*seconds,v=Math.exp(-6*u)
+    phase+=(to+(from-to)*v)*2*Math.PI/rate
+    smooth+=(Math.random()*2-1-smooth)*(key==='impact'?.18:.42)
+    const tone=Math.sin(phase)+.32*Math.sin(2.01*phase)+.18*Math.cos(3*phase)
+    const flutter=key==='pulse'?.7+.3*Math.cos(26*sec):1
+    const tail=key==='horn'?Math.min(1,4*(1-u)):Math.exp(-4.7*u)
+    channel[i]=(tone*amp*flutter+hiss*smooth)*tail*Math.min(1,sec*(key==='horn'?24:180))
+  }
+  return buffer
+}
+export function stopCombat(){
+  combat?.stop()
+}
+export function combatSound(cue,pan=0,distance=0,speed=settings.speed){
+  if(!combat||settings.mute||!settings.effects||document.hidden||context.state!=='running')return false
+  return combat.play(cue,pan,distance,speed)
+}
 export function sound(key='click',pan=0){
-  if(!context||settings.mute||document.hidden)return
+  if(key==='heavy'||key==='fire'||key==='rocket'||key==='arc'||key==='flame'||key==='laser'||key==='sonar')
+    return combatSound(key==='fire'?'rifle':key,pan)
+  if(!context||settings.mute||!settings.effects||document.hidden)return
   const t=context.currentTime,fx=effects[key]
-  if(t-(played[key]??-10)<(fx?.[2]??.05))return
+  const interval=fx?.[2]??(key==='impact'?.35:sweeps[key]?.12:.05)
+  if(t-(played[key]??-10)<interval)return
   if(fx&&!samples[key])return
   played[key]=t
   const gain=context.createGain()
@@ -190,43 +226,11 @@ export function sound(key='click',pan=0){
     source.start()
     return
   }
-  if(['flame','pulse','impact','horn','sonar','laser','armed'].includes(key)){
-    if(t-(played['burst-'+key]??-10)<(key==='flame'?.22:key==='impact'?.35:.12))return
-    played['burst-'+key]=t
-    const fx={
-      flame:[.5,120,45,.14,.46],pulse:[2.55,380,38,.34,.16],impact:[1.48,130,24,.51,.78],
-      sonar:[.78,1450,865,.19,.01],horn:[.66,146,143,.22,.016],laser:[.28,1160,217,.26,.03],armed:[.7,380,730,.17,0]
-    }[key]
-    const [seconds,from,to,amp,hiss]=fx
-    const size=Math.round(context.sampleRate*seconds)
-    const buffer=context.createBuffer(1,size,context.sampleRate),channel=buffer.getChannelData(0)
-    let phase=0,smooth=0
-    for(let i=0;i<size;i++){
-      const u=i/size,sec=u*seconds,v=Math.exp(-6*u)
-      phase+=(to+(from-to)*v)*2*Math.PI/context.sampleRate
-      smooth+=(Math.random()*2-1-smooth)*(key==='impact'?.1:.27)
-      const tone=Math.sin(phase)+.32*Math.sin(2.01*phase)+.18*Math.cos(3*phase)
-      const flutter=key==='pulse'?.7+.3*Math.cos(26*sec):1
-      const tail=key==='horn'||key==='flame'?Math.min(1,4*(1-u)):Math.exp(-4.7*u)
-      channel[i]=(tone*amp*flutter+hiss*smooth)*tail*Math.min(1,sec*(key==='horn'?24:180))
-    }
+  if(sweeps[key]){
+    if(!samples[key])samples[key]=sweepBuffer(key)
     const src=context.createBufferSource()
-    src.buffer=buffer;src.connect(gain);src.start()
+    src.buffer=samples[key];src.connect(gain);src.start()
     if(key==='impact')sound('blast',pan)
-    return
-  }
-  if(key==='arc'){
-    const buf=context.createBuffer(1,Math.floor(context.sampleRate*.31),context.sampleRate)
-    const data=buf.getChannelData(0)
-    let phase=0,noise=0
-    for(let i=0;i<data.length;i++){
-      const u=i/data.length
-      phase+=(1350-1200*u)*2*Math.PI/context.sampleRate
-      noise=noise*.82+(Math.random()-.5)*.39
-      data[i]=(.24*Math.sign(Math.sin(phase))+noise)*(1-u)**2
-    }
-    const zap=context.createBufferSource()
-    zap.buffer=buf;zap.connect(gain);zap.start()
     return
   }
   const [a,b,len]=({click:[1170,185,.04],ready:[525,1410,.22],order:[780,1350,.1],warn:[290,140,.19],select:[630,450,.09],money:[1450,1710,.082],siren:[455,943,.49]})[key]||[440,550,.07]

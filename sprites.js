@@ -4276,7 +4276,7 @@ function effects(g,frame,color,t,icon,lean) {
   }
 }
 
-function frameImage(g,s,dx=0,dy=0){
+export function frameImage(g,s,dx=0,dy=0){
   if(s.cv)g.drawImage(s.cv,s.x+dx,s.y+dy,s.w,s.h)
   else g.drawImage(s.image,s.u,s.v,s.w0,s.h0,s.x+dx,s.y+dy,s.w,s.h)
 }
@@ -4286,6 +4286,15 @@ function frameShadow(g,s){
 }
 
 const antennaFrame=(faction,t)=>sprite(faction==='soviet'?'arrayPanel':'dish','#ffffff',t)
+// A wreck keeps the victim's last bearing and equipment. Exclude the live
+// model's shadow, pennants and engine effects when breaking it into parts.
+export function wreckFrames(e,color,faction){
+  const type=e.type,aim=e.turretAngle??e.angle??0
+  const body=sprite(type,color,fixedSeat(type)?aim:e.angle||0,0,faction)
+  const top=mounts[type]?sprite(mounts[type],color,aim,0,faction):
+    type==='radar'?antennaFrame(faction,(e.time||0)*.72):null
+  return [body,top]
+}
 function render(g,frame,type,t,color,icon,lean=false,faction=defaultFaction(color)) {
   frameImage(g,frame)
   if (type==='radar') frameImage(g,antennaFrame(faction,icon?1.37:t*.72))

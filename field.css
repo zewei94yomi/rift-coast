@@ -54,7 +54,7 @@
 #match #catalog button[data-act=produce]{background:#11191e;border:1px solid #52605f;box-shadow:none}
 #match #catalog button[data-act=produce]:before{box-shadow:none}
 #match #catalog button .elite-portrait,#match[data-faction=soviet] #catalog button .elite-portrait,#match #radio>.portrait{
- background-image:url(assets/corps.png);background-size:400% 400%;background-position:var(--cx) var(--cy)
+ background-image:url(assets/corps.webp);background-size:400% 400%;background-position:var(--cx) var(--cy)
 }
 #match #catalog button .elite-portrait{inset:0 0 9%;z-index:-2}
 #match #catalog button .elite-portrait:before,#match #catalog .elite-portrait em{display:none}

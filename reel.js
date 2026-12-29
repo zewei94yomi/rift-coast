@@ -1,6 +1,6 @@
 import {storySound,stopStory,sound} from './audio.js'
 
-export const plate=(side,index)=>({url:'assets/story/'+side+'11.png',col:index%2,row:index>>1})
+export const plate=(side,index)=>({url:'assets/story/'+side+'11.webp',col:index%2,row:index>>1})
 export const still=({url,col,row})=>`<div class="scene-art${url.includes('10.')||url.includes('11.')?' widescreen':''}" aria-hidden="true" style="--scene:url(${url});--col:${col};--row:${row}"><div></div></div>`
 
 // A reel pauses simulation. We only read local illustrations. No late image

@@ -103,11 +103,11 @@ body::before{content:"";position:fixed;background:#0c171b;inset:0 0 auto;height:
 }
 #match #radio[data-voiced=false] .wave{display:none}
 #match #radio>.portrait>i{position:absolute;inset:0;background-size:400% 400%;background-position:var(--cx) var(--cy)}
-#match #radio>.portrait>.elite-portrait{background-image:url(assets/corps.png)}
+#match #radio>.portrait>.elite-portrait{background-image:url(assets/corps.webp)}
 #match #radio>.portrait em{display:none}
-#match #radio>.portrait .extra{background-image:url(assets/reinforce-blue.png)}
-#match[data-faction=soviet] #radio>.portrait .extra{background-image:url(assets/reinforce-red.png)}
-#match #radio>.portrait .fleet-icon{background-image:url(assets/fleet.png);background-size:300% 200%;background-position:var(--cx) 0}
+#match #radio>.portrait .extra{background-image:url(assets/reinforce-blue.webp)}
+#match[data-faction=soviet] #radio>.portrait .extra{background-image:url(assets/reinforce-red.webp)}
+#match #radio>.portrait .fleet-icon{background-image:url(assets/fleet.webp);background-size:300% 200%;background-position:var(--cx) 0}
 #match[data-faction=soviet] #radio>.portrait .fleet-icon{background-position:var(--cx) 100%}
 #match #support button.boosted small{color:#8affdf}
 #match #support button.boosted .charge{--bar:#66eac6}

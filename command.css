@@ -23,7 +23,7 @@
 .soldier{--pict:var(--helmet)}
 .armor{--pict:url(assets/insignia/battle-tank.svg)}
 .fort{--pict:url(assets/insignia/military-fort.svg)}
-#match[data-faction=soviet] .portrait{background-image:url(assets/portraits-red.png)}
+#match[data-faction=soviet] .portrait{background-image:url(assets/portraits-red.webp)}
 #match[data-faction=allies] #top [data-act=pause],#match[data-faction=allies] #placement [data-act=confirm]{background:var(--choice)}
 #match #dock{background:var(--grain),linear-gradient(90deg,#03070d 0,var(--metal) 1.2%,var(--trim) 2.1%,var(--mid) 3.1%,var(--deep) 5%,var(--mid) 75%,var(--metal) 95%,var(--deep));
  box-shadow:inset 1px 1px 0 var(--trim),inset 0 -4px 0 #100e0b8a,-4px 0 10px #0007;gap:5px;padding-left:12px}
