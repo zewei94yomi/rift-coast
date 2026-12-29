@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#101c20">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="裂岸行动">
+  <title>裂岸行动 · RIFT COAST</title>
+  <link rel="manifest" href="game.webmanifest">
+  <link rel="icon" href="assets/crest.svg">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="preload" href="assets/coast.png" as="image">
+  <link rel="preload" href="assets/portraits.png" as="image">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="console.css">
+  <link rel="stylesheet" href="command.css">
+  <link rel="stylesheet" href="operations.css">
+  <link rel="stylesheet" href="squad.css">
+  <link rel="stylesheet" href="land.css">
+  <link rel="stylesheet" href="deployment.css">
+  <link rel="stylesheet" href="story.css">
+  <link rel="stylesheet" href="field.css">
+  <link rel="stylesheet" href="front.css">
+  <link rel="stylesheet" href="polish.css">
+</head>
+<body>
+  <main id="menu">
+    <div class="art"></div>
+    <div id="sparks" aria-hidden="true"></div>
+    <div class="menu-column">
+      <header class="brand">
+        <h1>裂岸<em>行动</em></h1>
+        <div class="sub"><i></i><b>RIFT COAST</b><i></i></div>
+      </header>
+      <nav><div class="trim"><i></i><img alt="" src="assets/crest.svg"><i></i></div>
+        <button data-act="campaign" class="choice primary"><i data-icon="rally"></i><span>剧情战役</span><i data-icon="next"></i></button>
+        <button data-act="solo" class="choice"><i data-icon="tank"></i><span>单人遭遇战</span><i data-icon="next"></i></button>
+        <button data-act="lan" class="choice"><i data-icon="lan"></i><span>局域网联机</span><i data-icon="next"></i></button>
+        <button data-act="guide" class="choice"><i data-icon="book"></i><span>作战手册</span><i data-icon="next"></i></button>
+      </nav>
+    </div>
+    <div class="utilities">
+      <button data-act="audio" aria-label="声音" title="切换声音"><i data-icon="sound"></i></button>
+      <button data-act="settings" aria-label="设置" title="游戏设置"><i data-icon="gear"></i></button>
+      <button data-act="full" title="全屏 (F)"><i data-icon="full"></i><span>全屏</span></button>
+    </div>
+    <footer><img src="assets/crest.svg" alt=""><strong>RIFT COAST</strong><small>V11.0</small><i></i><b></b><span id="sys">系统就绪</span></footer>
+  </main>
+  <main id="match" hidden>
+    <div id="field">
+      <canvas id="view" aria-label="等距战场"></canvas>
+      <div id="top">
+        <button data-act="pause" aria-label="菜单"><i data-icon="menu"></i></button>
+        <button data-act="situation" id="situation" title="查看战况、各国及敌我关系 (F2)"><i data-icon="roster"></i><b>战况</b><span id="clock">00:00</span></button>
+        <span class="resource reserve"><i class="glyph coins"></i><b id="reserve">0</b></span>
+        <button data-act="grid" title="电力消耗 / 供给" class="resource" id="powerStatus"><i data-icon="bolt"></i><b id="power">0</b></button>
+        <span id="strength" title="单位 / 上限" class="resource"><i data-icon="troop"></i><b id="pop">0</b></span>
+        <button class="resource" id="charge" data-act="energy" aria-label="支援能量说明" title="战术支援能量 · 空投 60，弹幕 80"><i data-icon="tower"></i><span>支援</span><b id="energy">40</b><i></i></button>
+        <div class="space"></div><button data-act="shortcuts" id="shortcutHelp" title="快捷键 (/)"><kbd>/</kbd> 快捷键</button><button id="partner" data-act="chart" hidden></button>
+        <button data-act="audio" aria-label="声音"><i data-icon="sound"></i></button>
+        <button data-act="full" aria-label="全屏"><i data-icon="full"></i></button>
+        <button data-act="panel" aria-label="折叠生产栏"><i data-icon="panel"></i></button>
+      </div>
+      <div id="storyHud" hidden>
+        <button id="objective" data-act="objective" aria-label="定位下一个任务目标 (按句点键)" title="点按定位或切换任务目标 (.)"><i data-icon="follow"></i><span><strong></strong><small></small></span></button>
+        <button data-act="wires" aria-label="作战电报与特殊支援" title="作战电报与特殊支援"><i data-icon="book"></i><small>电报</small></button>
+      </div>
+      <button data-act="lastPing" id="lastPing" hidden></button>
+      <div id="support">
+        <button data-act="beacon" id="beacon" title="定位中继站 (R)"><i data-icon="tower"></i><span>中继站</span><small>中立</small><i class="capture"></i></button>
+        <button data-act="support" data-value="drop" title="装甲空投 (Z)"><i data-icon="drop"></i><span>空投</span><small>60</small><i class="charge"></i></button>
+        <button data-act="support" data-value="barrage" title="弹幕打击 (C)"><i data-icon="barrage"></i><span>弹幕</span><small>80</small><i class="charge"></i></button>
+        <button data-act="support" data-value="super" id="ultimate" hidden><i data-icon="super"></i><span>超武</span><small>0%</small><i class="charge"></i></button>
+      </div>
+      <div id="control" hidden><b></b><span>据点争夺 · 120 秒</span><b></b></div>
+      <div id="orders"></div>
+      <div id="radio" hidden><i class="portrait"></i><div><strong></strong><i class="wave"></i><span></span></div></div>
+      <button id="alarm" data-act="alarm" hidden><i data-icon="attackMove"></i><span></span></button>
+      <div id="gesture" hidden></div>
+      <div id="groups"></div>
+      <div id="quick"></div><div id="detachments" hidden></div>
+      <div id="queueList" hidden></div>
+      <div id="contact" aria-hidden="true" hidden></div>
+      <div id="placement" hidden></div>
+      <div id="alert" hidden></div>
+    </div>
+    <aside id="dock">
+      <div class="bank">
+        <button class="nameplate" data-act="national"><i class="glyph insignia"></i><span><b id="faction"></b><small>专属</small><strong id="nation"></strong></span></button>
+        <div class="credits" title="资金"><i class="glyph coins"></i><b id="money">0</b></div>
+      </div>
+      <div id="radar"><canvas id="mini" aria-label="战术小地图"></canvas><button id="chartToggle" data-act="chart" title="放大战术地图 (M)" aria-label="放大战术地图"><i data-icon="map"></i></button></div>
+      <div id="tabs">
+        <button data-act="tab" data-value="build" class="active"><i class="glyph plant"></i>建筑</button>
+        <button data-act="tab" data-value="defense"><i class="glyph fort"></i>防御</button>
+        <button data-act="tab" data-value="unit"><i class="glyph soldier"></i>步兵</button>
+        <button data-act="tab" data-value="vehicle"><i class="glyph armor"></i>载具</button>
+        <button data-act="tab" data-value="navy"><i data-icon="navy"></i>海军</button>
+      </div>
+      <div id="workshop">
+        <button id="meter" data-act="grid" title="电网负荷" aria-label="电力详情"><i data-icon="bolt"></i><i class="supply"></i><i class="demand"></i></button>
+        <div id="production"><div id="catalog"></div><section id="intel" aria-hidden="true"></section></div>
+      </div>
+      <div id="queues"></div>
+    </aside>
+    <div id="chart" hidden>
+      <section><header><i data-icon="map"></i><strong id="chartTitle">战术地图</strong>
+        <button data-act="chart" aria-label="关闭战术地图"><i data-icon="close"></i></button></header>
+        <canvas id="theatre" aria-label="点击或拖动定位战场"></canvas>
+        <div id="alliance" hidden></div>
+      </section>
+    </div>
+  </main>
+  <div id="hint" hidden></div>
+  <div id="overlay" hidden><div role="dialog" aria-modal="true" id="dialog"></div></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="rotate"><i data-icon="rotate"></i><strong>请横屏作战</strong><span>旋转设备后进入战场</span><button class="action" data-act="full">尝试全屏</button></div>
+  <script src="assets/qrcode.js" defer></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

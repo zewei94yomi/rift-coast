@@ -1,0 +1,263 @@
+#!/usr/bin/env node
+// Rebuild the optional local pose cache after changing public/sprites.js.
+// No dependency is needed by the game. For this tool use Node 22+ with
+// npm install --no-save --package-lock=false @napi-rs/canvas@0.1.100 sharp@0.35.6
+// node tools/bake-machines.cjs
+// For a faction comparison sheet use node tools/bake-machines.cjs --sheet
+// For just the new landing fleet and its art sheet add --fleet
+// For all land and aircraft poses, including national units, add --field
+const {createCanvas,loadImage} = require('@napi-rs/canvas')
+const sharp = require('sharp')
+const fs = require('node:fs')
+const path = require('node:path')
+const assert = require('node:assert/strict')
+global.document = {createElement: () => createCanvas(1,1)}
+const {forEachModelFrame,drawIcon,MINIATURES} = require('../public/sprites.js')
+const assets = path.resolve(__dirname,'../public/assets')
+async function build(pack){
+  const frames={}, rects=[]
+  const shadows=new Map()
+  const pad=1, width=2048
+
+  // Keep silhouettes separate for faction-specific meshes.
+  forEachModelFrame((key,f,type)=>{
+    const {x,y,w,h,sx,sy,fx}=f
+    const soldier=['rifle','rocket','sniper','heavy','commando','engineer','sharpshooter','radTrooper','grenadier','saboteur','para'].includes(type)
+    const ratio=pack.endsWith('-fleet') ? 1.46 : soldier ? 1.33 : w>140 ? 1.33 :
+      type.endsWith('Gun')||type==='tank'||type==='arty'||type==='heli' ? 1.3 : 1.1
+    const scaling=Math.min(1,ratio*w/f.cv.width)
+    const w0=Math.ceil(f.cv.width*scaling),h0=Math.ceil(f.cv.height*scaling)
+    const item=frames[key]={x,y,w,h,w0,h0,fx}
+    rects.push({w:w0,h:h0,canvas:f.cv,place:(u,v)=>Object.assign(item,{u,v})})
+    const id=key.replace(/#[a-f0-9]+/,'team')
+    const unique=type==='hq'?key:id
+    if(!shadows.has(unique)){
+      const sw=f.shadow.width, sh=f.shadow.height
+      const sample=w>140 ? .56 : soldier ? .49 : .43
+      const sw0=Math.ceil(sw*sample),sh0=Math.ceil(sh*sample)
+      const group={sw,sh,frames:[]}
+      shadows.set(unique,group)
+      rects.push({w:sw0,h:sh0,canvas:f.shadow,place:(su,sv)=>{
+        for(const dst of group.frames) Object.assign(dst,{su,sv,sw,sh,sw0,sh0})
+      }})
+    }
+    const group=shadows.get(unique)
+    assert.equal(group.sw,f.shadow.width)
+    assert.equal(group.sh,f.shadow.height)
+    Object.assign(item,{sx,sy})
+    group.frames.push(item)
+  },pack)
+  const shelves=[]
+  let height=0
+  rects.sort((a,b)=>b.h-a.h||b.w-a.w)
+  for(const r of rects){
+    let shelf=shelves.find(s=>width-s.start>=r.w+2*pad)
+    if(!shelf){
+      shelf={start:0,y:height}
+      height+=r.h+2*pad
+      shelves.push(shelf)
+    }
+    r.x=shelf.start+pad
+    r.y=shelf.y+pad
+    shelf.start+=r.w+2*pad
+    r.place(r.x,r.y)
+  }
+  assert(height<=4096,'Atlas too tall for compact device textures')
+  for(const [key,f] of Object.entries(frames)){
+    assert(f.u>0 && f.v>0 && f.u+f.w0<width && f.v+f.h0<height,'Invalid pose '+key)
+    assert(f.su>0 && f.sv>0 && f.su+f.sw0<width && f.sv+f.sh0<height,'Invalid shadow '+key)
+  }
+  const output=createCanvas(width,height)
+  const ctx=output.getContext('2d')
+  ctx.imageSmoothingEnabled=true
+  ctx.imageSmoothingQuality='high'
+  for(const {canvas,x,y,w,h} of rects)ctx.drawImage(canvas,x,y,w,h)
+  console.log(Object.keys(frames).length+' poses, '+width+'×'+height+' px, '+(width*height/262144).toFixed(2)+' MiB decoded')
+  const bytes=await sharp(output.toBuffer('image/png')).webp({quality:94,alphaQuality:100,smartSubsample:true,effort:5}).toBuffer()
+  const data=JSON.stringify(frames,(_,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)
+  fs.writeFileSync(path.join(assets,'machines'+pack+'.webp'),bytes)
+  fs.writeFileSync(path.join(assets,'machines'+pack+'.json'),data)
+  console.log(bytes.length+' bytes image, '+data.length+' bytes index')
+}
+
+async function comparison(){
+  const {defFor}=require('../public/sim.js')
+  const g={factions:['allies','soviet']}
+  const order=['hq','power','barracks','refinery','factory','radar','lab','superweapon',
+  'airfield','shipyard','depot','wall','turret','bunker','flak','mcv','rifle','rocket','sniper','heavy',
+  'commando','harvester','scout','aa','tank','arty','assault','heli','fighter','cutter','destroyer','cruiser',
+  'transport','submarine','carrier']
+  const w=218,h=174,pad=32,gap=28,width=pad*2+10*w+gap,height=7*h+154
+  const out=createCanvas(width,height)
+  const c=out.getContext('2d')
+  const box=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)}
+  const label=(x,y,t,col,size,align='left',font='Heiti TC')=>{
+    c.fillStyle=col;c.font='bold '+size+'px "'+font+'"'
+    c.textAlign=align
+    c.fillText(t,x,y)
+  }
+  const atlas=await loadImage(path.join(assets,'miniatures.webp'))
+  box(0,0,width,height,'#0b1015')
+  label(pad,49,'裂岸行动   /   阵营装备图鉴','#f4f0d8',29)
+  label(width-pad,49,'RIFT  COAST     /     FIELD  MANUAL','#797f86',16,'right','Menlo')
+  for(let side=0;side<2;side++){
+    const ox=pad+side*(w*5+gap)
+    const hi=side?'#fa8b60':'#76d9ee'
+    box(ox,72,5*w-3,45,side?'#4d2c27':'#173847')
+    box(ox,72,6,45,hi)
+    label(ox+18,103,side?'苏联':'盟军',hi,24)
+    label(ox+5*w-19,102,side?'重甲突击   /   火力覆盖':'机动穿插   /   精确打击','#fbf1e1',19,'right')
+    order.forEach((key,i)=>{
+      const def=defFor(g,side,key),idx=MINIATURES.indexOf(key)+40*side
+      const x=ox+(i%5)*w,y=121+Math.floor(i/5)*h
+      const bg=c.createRadialGradient(x+w/2,y+h*.5,4,x+w*.5,y+h*.35,127)
+      bg.addColorStop(0,side?'#463d38':'#364550')
+      bg.addColorStop(1,side?'#242224':'#17222b')
+      box(x,y,w-3,h-3,bg)
+      const dark=def.kind==='building'||def.naval
+      const sw=dark?180:152,sh=sw/1.4
+      c.save()
+      c.translate(x+w/2,y+69)
+      c.beginPath()
+      c.ellipse(4,sh*.37,sw*.31,sh*.078,0,0,Math.PI*2)
+      c.fillStyle='#00000033';c.fill()
+      c.drawImage(atlas,(idx%8)*224,Math.floor(idx/8)*160,224,160,-sw/2,-sh/2,sw,sh)
+      c.restore()
+      label(x+w/2,y+155,def.name,'#f0ebdc',19,'center')
+    })
+  }
+  const dir=path.resolve(__dirname,'../previews/v5')
+  fs.mkdirSync(dir,{recursive:true})
+  fs.writeFileSync(path.join(dir,'models.png'),out.toBuffer('image/png'))
+}
+
+
+// Tactical plate drawn from the game's actual meshes and combat definitions.
+function navalSheet(){
+  const {defFor}=require('../public/sim.js')
+  const {drawEntity}=require('../public/sprites.js')
+  const g={factions:['allies','soviet']}
+  const types=['transport','submarine','carrier']
+  const traits=[
+    ['气垫推进，快速抢滩','装甲履带，掩护登陆'],
+    ['双鱼雷连射','重型鱼雷单发'],
+    ['三机编队，远程突击','双机编队，范围轰炸']
+  ]
+  const width=1752,height=1104,margin=36,w=830,h=290
+  const out=createCanvas(width,height),c=out.getContext('2d')
+  const box=(x,y,w,h,paint)=>{c.fillStyle=paint;c.fillRect(x,y,w,h)}
+  const label=(x,y,text,paint,size,align='left',font='Heiti TC')=>{
+    c.font='bold '+size+'px "'+font+'"'
+    c.textAlign=align
+    c.fillStyle=paint
+    c.fillText(text,x,y)
+  }
+  const ink='#f6f0dd',muted='#aeb9ba',gold='#f9cc75'
+  box(0,0,width,height,'#0b1015')
+  label(margin,58,'裂岸行动   /   海军装备图鉴',ink,36)
+  label(width-margin,56,'RIFT COAST     /     NAVAL COMMAND     05','#7b8a93',17,'right','Menlo')
+  for(let side=0;side<2;side++){
+    const army=g.factions[side],colour=side?'#ef5540':'#28c8db'
+    const hi=side?'#ff9776':'#75dbe8',ox=margin+side*(w+20)
+    box(ox,87,w,59,side?'#492b28':'#173948')
+    box(ox,87,7,59,hi)
+    label(ox+24,127,side?'苏联':'盟军',hi,29)
+    label(ox+w-28,124,side?'重装登陆   /   区域压制':'快速投送   /   远程突击',ink,21,'right')
+    types.forEach((key,i)=>{
+      const d=defFor(g,side,key)
+      c.save()
+      c.translate(ox,151+i*(h+6))
+      c.beginPath();c.rect(0,0,w,h);c.clip()
+      const bg=c.createRadialGradient(198,138,0,198,138,366)
+      bg.addColorStop(0,side?'#54403a':'#365762')
+      bg.addColorStop(1,side?'#221f22':'#142029')
+      box(0,0,w,h,bg)
+      // Range rings and reticle marks sit behind the silhouette.
+      c.lineWidth=1
+      for(const r of [58,102,147]){
+        c.strokeStyle=hi+'27'
+        c.beginPath();c.arc(202,146,r,0,Math.PI*2);c.stroke()
+      }
+      for(let j=0;j<60;j++){
+        const a=j*Math.PI/30
+        c.save();c.translate(202,146);c.rotate(a)
+        box(147,-.5,j%5?4:11,1,hi+'66')
+        c.restore()
+      }
+      box(22,145,360,1,hi+'23')
+      box(201,0,1,h,hi+'23')
+      label(22,34,'0'+(i+1),hi,16,'left','Menlo')
+      c.save()
+      c.shadowColor='#02050cb3'
+      c.shadowOffsetY=9
+      c.shadowBlur=9
+      drawIcon(c,key,12,22,380,245,colour,army,true)
+      c.restore()
+      const left=420
+      label(left,61,d.name,ink,34)
+      label(w-27,61,'$'+d.cost,gold,24,'right','Menlo')
+      box(left,84,w-left-28,1,'#d1e6e639')
+      label(left,127,traits[i][side],hi,23)
+      const stats=['耐久 '+d.hp, key==='transport'?'舱位 '+d.capacity:'射程 '+d.range, '建造 '+d.time+' 秒']
+      label(left,165,stats.join('   /   '),muted,19)
+      c.save()
+      c.translate(left+103,key==='carrier'?253:245)
+      const scale=key==='carrier'?1.04:1.19
+      c.scale(scale,scale)
+      drawEntity(c,{type:key,angle:-Math.PI/4},1,colour,false,army)
+      c.restore()
+      const unlock=d.requires[0]||d.producer
+      label(w-27,218,'解锁条件',muted,16,'right')
+      label(w-27,250,defFor(g,side,unlock).name,ink,21,'right')
+      c.restore()
+    })
+  }
+  label(margin,1074,'装载步兵占 1 格，战车占 3 格。运输船可以直接驶上海滩部署部队。',muted,20)
+  label(width-margin,1074,'所有舰艇均需先建造船坞。',muted,20,'right')
+  const dir=path.resolve(__dirname,'../previews/v5')
+  fs.mkdirSync(dir,{recursive:true})
+  fs.writeFileSync(path.join(dir,'ships.png'),out.toBuffer('image/png'))
+}
+
+async function icons(){
+  const w=224,h=160,columns=8
+  const output=createCanvas(w*columns,h*10)
+  const c=output.getContext('2d')
+  for(let seat=0;seat<2;seat++){
+    const color=seat?'#ef5540':'#28c8db',faction=seat?'soviet':'allies'
+    MINIATURES.forEach((type,i)=>{
+      const x=i%columns*w,y=(Math.floor(i/columns)+seat*5)*h
+      c.save()
+      c.beginPath()
+      c.rect(x,y,w,h)
+      c.clip()
+      drawIcon(c,type,x+8,y+6,w-16,h-12,color,faction,true)
+      c.restore()
+    })
+  }
+  const pixels=output.toBuffer('image/png')
+  await sharp(pixels).webp({quality:94,alphaQuality:100,smartSubsample:true,effort:5})
+    .toFile(path.join(assets,'miniatures.webp'))
+}
+async function main(){
+  const packs=['','-team','-mirror','-team-allies','-mirror-allies','-violet','-violet-allies'].flatMap(s=>[s,s+'-extra'])
+  packs.push('-fleet','-team-fleet','-mirror-fleet','-violet-fleet')
+  const selected=process.argv[2]
+  if(selected==='--sheet')return comparison()
+  if(selected==='--ships')return navalSheet()
+  if(selected==='--violet'){
+    for(const name of packs.filter(name=>name.startsWith('-violet')))await build(name)
+    return
+  }
+  if(selected&&!['--field','--fleet'].includes(selected))assert(packs.some(s=>'machines'+s===selected),'Unknown atlas name')
+  await icons()
+  for(const group of packs){
+    if(selected==='--field' && group.endsWith('-fleet'))continue
+    if(selected==='--fleet' && !group.endsWith('-fleet'))continue
+    if(selected?.startsWith('machines') && 'machines'+group!==selected)continue
+    console.log('machines'+group)
+    await build(group)
+  }
+  if(selected==='--fleet')await navalSheet()
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

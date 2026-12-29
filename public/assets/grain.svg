@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="290" height="146">
+  <filter id="distress" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".34 .58" numOctaves="3" stitchTiles="stitch"/>
+    <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  3.7 0 0 0 -.54"/>
+  </filter>
+  <rect width="100%" height="100%" filter="url(#distress)"/>
+</svg>

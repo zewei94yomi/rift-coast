@@ -1,0 +1,85 @@
+// Shortcuts use the same purchase/selection handlers as the HUD. No injected state.
+const {once}=require('node:events')
+const {chromium,webkit}=require('playwright')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+async function check(browser,base,width,height,touch=false){
+  const p=await browser.newPage({viewport:{width,height},isMobile:touch,hasTouch:touch})
+  const errors=[]
+  p.setDefaultTimeout(14000)
+  p.on('pageerror',e=>{errors.push(e);console.error(e.message)})
+  const act=(action,value)=>p.locator('[data-act="'+action+'"]'+(value?'[data-value="'+value+'"]':'')+':visible').first()[touch?'tap':'click']()
+  const shot=async name=>{if(process.env.PREVIEW_DIR)await p.screenshot({path:path.join(process.env.PREVIEW_DIR,width+'-'+name+'.png')})}
+  const key=k=>p.keyboard.press(k)
+  const count=async n=>assert.match(await p.locator('#orders').textContent(),new RegExp('已选择 '+n))
+  try{
+    await p.goto(base)
+    await act('solo')
+    await act('seed',8)
+    await act('rules','fleet')
+    await shot('maps')
+    assert.equal(await p.locator('[data-act=level].active').getAttribute('data-value'),'easy')
+    await act('deploy')
+    await p.waitForSelector('[data-act=load]')
+    await act('all')
+    await shot('branches')
+    await act('branch','armor')
+    await count(2)
+    await act('all')
+    await act('branch','navy')
+    await count(3)
+    if(!touch){
+      await key('i');await count(4)
+      await key('k');await count(2)
+      await key('n');await count(3)
+      await key('Shift+Digit1')
+      const tab=()=>p.locator('#catalog').getAttribute('data-tab')
+      assert.equal(await tab(),'build')
+      await key('Tab');assert.equal(await tab(),'defense')
+      await key('Shift+Tab');assert.equal(await tab(),'build')
+      await key('Alt+Digit2')
+      await p.waitForSelector('#line-build:not(.empty)')
+      await key('Shift+Digit5')
+      assert.equal(await tab(),'navy')
+      for(let i=0;i<5;i++)await key('Alt+Digit1')
+      const cutters=()=>p.locator('[data-act=produce][data-value=cutter] .count').textContent()
+      assert.equal(await cutters(),'5')
+      await key('Backspace');assert.equal(await cutters(),'4')
+      await key('Slash')
+      await p.waitForSelector('.key-grid')
+      await shot('keys')
+      await key('Slash')
+      await p.waitForSelector('#line-build.ready')
+      await key('Backquote')
+      await p.waitForSelector('#placement:not([hidden])')
+      await key('Escape')
+      assert.ok(await p.locator('#placement').isHidden())
+      await key('Minus');await key('Equal')
+    }else{
+      await act('chart')
+      await p.locator('#chart [data-act=chart]').tap()
+      await act('locateFerry')
+      await act('load')
+      await p.waitForSelector('#orders [data-act=unload].can-expand')
+      assert.match(await p.locator('#orders').textContent(),/兵 2\s+车 2/)
+      await shot('full')
+    }
+    assert.deepEqual(errors,[])
+    console.log('PASS',width,height,touch?'touch branches, chart and boarding':'keyboard production, cancellation, unit filters, help and placement')
+  }catch(error){await shot('failure');throw error}
+  finally{await p.close()}
+}
+async function main(){
+  const {createLanServer}=await import('../server.js')
+  const server=createLanServer()
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const base='http://127.0.0.1:'+server.address().port
+  const b=await (process.env.BROWSER==='webkit'?webkit:chromium).launch({headless:true,...(process.env.CHANNEL?{channel:process.env.CHANNEL}:{})})
+  try{
+    await check(b,base,1366,768)
+    await check(b,base,844,390,true)
+    await check(b,base,568,320,true)
+  }finally{await b.close();server.closeAllConnections();server.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

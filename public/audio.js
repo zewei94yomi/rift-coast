@@ -1,0 +1,288 @@
+import {portrait as unitPortrait} from './portraits.js'
+import {nextReply} from './comms.js'
+import {lines} from './lines.js'
+let context,sfx,music,voice,track,active=false,transmission
+const samples={},played={},recent={}
+export const edgeSpeedRange={min:1.5,max:3.5,step:.1,initial:2.5}
+export const settings={music:26,effects:62,voice:78,mute:false,speed:1.5,bars:false,damageNumbers:false,edge:true,edgeSpeed:edgeSpeedRange.initial,
+  touchSpeed:1,touchInertia:1}
+try {
+  const saved=JSON.parse(localStorage.getItem('rift.preferences'))
+  Object.assign(settings,saved)
+  if(!saved?.speedV9){
+    if(!saved?.speed||saved.speed===1)settings.speed=1.5
+    if(saved?.edgeSpeed===1.5)settings.edgeSpeed=edgeSpeedRange.initial
+  }
+  if(![.75,1,1.5,2].includes(settings.speed))settings.speed=1.5
+  // Older builds saved edge:false on every unrelated settings change.
+  if(!saved?.edgeScrollV2)settings.edge=true
+  if(!Number.isFinite(settings.edgeSpeed)||settings.edgeSpeed<edgeSpeedRange.min||settings.edgeSpeed>edgeSpeedRange.max)
+    settings.edgeSpeed=edgeSpeedRange.initial
+  if(!Number.isFinite(settings.touchSpeed)||settings.touchSpeed<.5||settings.touchSpeed>2.5)settings.touchSpeed=1
+  if(!Number.isFinite(settings.touchInertia)||settings.touchInertia<0||settings.touchInertia>2)settings.touchInertia=1
+} catch {}
+function mix(){
+  if(!context)return
+  const volume=m=>settings.mute||document.hidden ? 0 : m/100
+  const duck=transmission&&settings.voice>0
+  sfx.gain.setTargetAtTime(volume(settings.effects)*(duck?.44:.73),context.currentTime,.035)
+  music.gain.setTargetAtTime(active?volume(settings.music)*(duck?.34:.61):0,context.currentTime,.12)
+  voice.gain.setTargetAtTime(volume(settings.voice)*.93,context.currentTime,.02)
+}
+export function updateAudio(){
+  try {localStorage.setItem('rift.preferences',JSON.stringify({...settings,speedV9:true,edgeScrollV2:true}))} catch {}
+  mix()
+}
+export function musicOn(enabled){
+  active=enabled
+  if(!enabled||!samples.battle){
+    if(track){track.stop();track=null}
+  }else if(!track){
+    track=context.createBufferSource()
+    track.buffer=samples.battle
+    track.loop=true
+    track.connect(music)
+    track.start()
+  }
+  mix()
+}
+export function unlock(){
+  if(!context){
+    const AC=window.AudioContext||window.webkitAudioContext
+    if(!AC)return
+    context=new AC()
+    sfx=context.createGain()
+    voice=context.createGain()
+    music=context.createGain()
+    const master=context.createDynamicsCompressor()
+    master.threshold.value=-8
+    master.ratio.value=5
+    master.connect(context.destination)
+    sfx.connect(master);music.connect(master)
+    const filter=context.createBiquadFilter()
+    filter.type='highpass';filter.frequency.value=215
+    voice.connect(filter);filter.connect(master)
+    mix()
+    for(const key of ['ops',...Object.keys(effects),'battle']){
+      const dir=['blast','fire','battle'].includes(key)?'assets/':'assets/audio/'
+      fetch(dir+key+'.wav').then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)).then(sample=>{
+        samples[key]=sample
+        if(key==='battle')musicOn(active)
+        if(transmission?.role===key)playLine(transmission)
+      }).catch(()=>{})
+    }
+  }
+  if(context.state!=='running')context.resume().catch(()=>{})
+}
+
+// Lower priority acknowledgements yield to orders, then battle alerts.
+let pendingOrder
+export function stopRadio(){
+  clearTimeout(pendingOrder)
+  if(!transmission)return
+  clearTimeout(transmission.timer)
+  const {source,gain}=transmission
+  if(source){
+    gain.gain.setTargetAtTime(0,context.currentTime,.008)
+    source.stop(context.currentTime+.04)
+  }
+  transmission=null
+  document.getElementById('radio').hidden=true
+  mix()
+}
+function playLine(msg){
+  if(!samples[msg.role]||msg.source||performance.now()-msg.at>700)return
+  const source=context.createBufferSource()
+  source.buffer=samples[msg.role]
+  source.playbackRate.value=msg.speed
+  const gain=msg.gain=context.createGain()
+  source.connect(gain);gain.connect(voice)
+  source.start(0,msg.start,msg.duration)
+  document.getElementById('radio').dataset.voiced='true'
+  msg.source=source
+  clearTimeout(msg.timer)
+  msg.timer=setTimeout(stopRadio,1000*msg.duration/msg.speed+240)
+}
+// Load only the selected speakers, with bounded audio memory on mobile.
+const loading=new Map(),cache=[]
+function loadRole(role){
+  if(!context||!role||samples[role]||loading.has(role)||settings.mute||!settings.voice)return
+  const get=fetch('assets/calls/'+role+'.wav').then(r=>{
+    if(!r.ok)throw Error('voice unavailable')
+    return r.arrayBuffer()
+  }).then(b=>context.decodeAudioData(b)).then(buffer=>{
+    if(cache.length>=10)delete samples[cache.shift()]
+    samples[role]=buffer;cache.push(role)
+    if(transmission?.role===role)playLine(transmission)
+  }).catch(()=>{}).finally(()=>loading.delete(role))
+  loading.set(role,get)
+}
+export function respond(faction,type,title,action='select',arrival=false){
+  if(document.hidden||transmission?.priority>=2)return
+  if(arrival&&transmission)return
+  clearTimeout(pendingOrder)
+  const now=performance.now(),age=now-(transmission?.at||0)
+  // Prevent rapid target changes from stacking several unfinished responses.
+  if(transmission?.unit&&age<270){
+    pendingOrder=setTimeout(()=>respond(faction,type,title,action),280-age)
+    return
+  }
+  const cue=nextReply(faction,type,action)
+  if(!cue)return
+  loadRole(cue.role)
+  radio(cue.key,arrival?0:1,{title,type,faction,phrase:[cue.role,...cue.timing,cue.text],action})
+}
+export function radio(keys,priority=0,unit=null){
+  const now=performance.now()
+  if(document.hidden)return
+  if(!unit&&transmission){
+    // A move right after selecting a unit should not cut off its callsign.
+    const age=now-transmission.at
+    if(transmission.priority>=priority||transmission.unit&&priority===1&&age<700)return
+  }
+  const choices=unit?[keys]:(Array.isArray(keys)?keys:[keys]).filter(k=>lines[k]&&now-(recent[k]??-Infinity)>(priority>=3?0:priority===1?2300:9000))
+  if(!choices.length)return
+  const key=choices[Math.floor(Math.random()*choices.length)]
+  const [role,start,duration,subtitle]=unit?.phrase||lines[key],field=role==='field'||role==='soviet'
+  stopRadio()
+  recent[key]=now
+  const el=document.getElementById('radio')
+  el.querySelector('strong').textContent=unit?.title||(field?'前线队长':'指挥中心')
+  el.dataset.action=unit?.action||'alert'
+  el.dataset.voiced='false'
+  el.querySelector('span').textContent=subtitle
+  const portrait=el.querySelector('.portrait')
+  portrait.innerHTML=unit?unitPortrait(unit.type,unit.faction):''
+  portrait.style.setProperty('--cx',field?'66.66667%':'33.33333%')
+  portrait.style.setProperty('--cy','100%')
+  el.hidden=false
+  const msg=transmission={role,start,duration,at:now,priority,unit:!!unit,title:unit?.title,speed:unit?1:.985}
+  msg.timer=setTimeout(stopRadio,1000*duration/msg.speed+300)
+  mix()
+  if(settings.voice>0)sound('radio')
+  playLine(msg)
+}
+
+// Gain, pitch, minimum interval. A common gate per sound avoids clipping in volleys.
+const effects={
+  blast:[.71,.93,.135],fire:[.28,1,.1],heavy:[.51,1,.21],rocket:[.81,1,.21],
+  deploy:[.86,1,.5],diesel:[.52,1,2.6],radio:[.26,1.18,.65],flyby:[.98,1,1.8]
+}
+export function sound(key='click',pan=0){
+  if(!context||settings.mute||document.hidden)return
+  const t=context.currentTime,fx=effects[key]
+  if(t-(played[key]??-10)<(fx?.[2]??.05))return
+  if(fx&&!samples[key])return
+  played[key]=t
+  const gain=context.createGain()
+  if((pan||key==='flyby')&&context.createStereoPanner){
+    const stereo=context.createStereoPanner()
+    stereo.pan.value=key==='flyby'?-.9:Math.min(.85,Math.max(-.85,pan))
+    if(key==='flyby')stereo.pan.linearRampToValueAtTime(.95,t+2.65)
+    gain.connect(stereo);stereo.connect(sfx)
+  }else gain.connect(sfx)
+  if(fx){
+    const source=context.createBufferSource()
+    source.buffer=samples[key]
+    source.playbackRate.value=fx[1]*(.91+Math.random()*.18)
+    gain.gain.value=fx[0]
+    source.connect(gain)
+    source.start()
+    return
+  }
+  if(['flame','pulse','impact','horn','sonar','laser','armed'].includes(key)){
+    if(t-(played['burst-'+key]??-10)<(key==='flame'?.22:key==='impact'?.35:.12))return
+    played['burst-'+key]=t
+    const fx={
+      flame:[.5,120,45,.14,.46],pulse:[2.55,380,38,.34,.16],impact:[1.48,130,24,.51,.78],
+      sonar:[.78,1450,865,.19,.01],horn:[.66,146,143,.22,.016],laser:[.28,1160,217,.26,.03],armed:[.7,380,730,.17,0]
+    }[key]
+    const [seconds,from,to,amp,hiss]=fx
+    const size=Math.round(context.sampleRate*seconds)
+    const buffer=context.createBuffer(1,size,context.sampleRate),channel=buffer.getChannelData(0)
+    let phase=0,smooth=0
+    for(let i=0;i<size;i++){
+      const u=i/size,sec=u*seconds,v=Math.exp(-6*u)
+      phase+=(to+(from-to)*v)*2*Math.PI/context.sampleRate
+      smooth+=(Math.random()*2-1-smooth)*(key==='impact'?.1:.27)
+      const tone=Math.sin(phase)+.32*Math.sin(2.01*phase)+.18*Math.cos(3*phase)
+      const flutter=key==='pulse'?.7+.3*Math.cos(26*sec):1
+      const tail=key==='horn'||key==='flame'?Math.min(1,4*(1-u)):Math.exp(-4.7*u)
+      channel[i]=(tone*amp*flutter+hiss*smooth)*tail*Math.min(1,sec*(key==='horn'?24:180))
+    }
+    const src=context.createBufferSource()
+    src.buffer=buffer;src.connect(gain);src.start()
+    if(key==='impact')sound('blast',pan)
+    return
+  }
+  if(key==='arc'){
+    const buf=context.createBuffer(1,Math.floor(context.sampleRate*.31),context.sampleRate)
+    const data=buf.getChannelData(0)
+    let phase=0,noise=0
+    for(let i=0;i<data.length;i++){
+      const u=i/data.length
+      phase+=(1350-1200*u)*2*Math.PI/context.sampleRate
+      noise=noise*.82+(Math.random()-.5)*.39
+      data[i]=(.24*Math.sign(Math.sin(phase))+noise)*(1-u)**2
+    }
+    const zap=context.createBufferSource()
+    zap.buffer=buf;zap.connect(gain);zap.start()
+    return
+  }
+  const [a,b,len]=({click:[1170,185,.04],ready:[525,1410,.22],order:[780,1350,.1],warn:[290,140,.19],select:[630,450,.09],money:[1450,1710,.082],siren:[455,943,.49]})[key]||[440,550,.07]
+  const osc=context.createOscillator()
+  osc.type='triangle'
+  osc.frequency.setValueAtTime(a,t)
+  osc.frequency.exponentialRampToValueAtTime(b,t+len)
+  gain.gain.setValueAtTime(.0001,t)
+  gain.gain.linearRampToValueAtTime(key==='siren'?.42:.29,t+.005)
+  gain.gain.exponentialRampToValueAtTime(.0001,t+len)
+  osc.connect(gain)
+  osc.start(t)
+  osc.stop(t+len)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRadio();mix()})
+window.addEventListener('pointerdown',unlock,{capture:true})
+window.addEventListener('keydown',unlock,{capture:true})
+
+// Load mission assets on demand. Stale fetches must never start playback
+// in a different chapter or after closing the campaign.
+const sceneSamples=new Map()
+let sceneToken=0
+const sceneSources=new Set()
+function cueSample(key){
+  if(!sceneSamples.has(key))sceneSamples.set(key,fetch('assets/story/'+key+'.wav')
+    .then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b))
+    .catch(()=>{sceneSamples.delete(key);return null}))
+  return sceneSamples.get(key)
+}
+export function stopStory(){
+  sceneToken++
+  for(const {src,gain} of sceneSources){
+    gain.gain.setTargetAtTime(0,context.currentTime,.045)
+    src.stop(context.currentTime+.2)
+  }
+  sceneSources.clear()
+}
+export function storySound(weather,line=null,inPlay=false){
+  stopStory()
+  if(!context)return
+  const token=sceneToken
+  async function start(key,bus,level,loop=false){
+    const buffer=await cueSample(key)
+    if(!buffer||token!==sceneToken)return
+    const src=context.createBufferSource(),gain=context.createGain()
+    src.buffer=buffer
+    src.loop=loop
+    gain.gain.value=0
+    gain.gain.setTargetAtTime(level,context.currentTime,loop?.4:.03)
+    src.connect(gain);gain.connect(bus)
+    const entry={src,gain}
+    sceneSources.add(entry)
+    src.onended=()=>{sceneSources.delete(entry);gain.disconnect()}
+    src.start()
+  }
+  start('front'+weather,sfx,inPlay?.5:1.05,true)
+  if(line!=null)start('west'+line,voice,.91)
+}
+

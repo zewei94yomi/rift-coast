@@ -1,0 +1,23 @@
+# Local recordings and production work files
+/source-audio/
+*.dat
+*.latents
+*.zip
+*.log
+.env*
+.DS_Store
+node_modules/
+/dist/
+/screenshots/
+/test-results/
+/playwright-report/
+# Obsolete unit banks from earlier builds
+/public/respond.js
+/public/assets/audio/allies.wav
+/public/assets/audio/soviet.wav
+/public/assets/audio/field.wav
+# Scratch files and local development paths are excluded at release time.
+
+
+/previews/*
+!/previews/v11/
