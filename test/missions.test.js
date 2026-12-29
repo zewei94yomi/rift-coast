@@ -1,5 +1,5 @@
 import {operateWatch} from './watch-driver.js'
-import {watches,outposts} from '../public/last-watch.js'
+import {watches,outposts,assignments,routeBrief,closingWire} from '../public/last-watch.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {crossroads} from '../public/crossroads.js'
@@ -186,13 +186,15 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
     assert.equal(m.bonusMet,true,outcome)
     assert.ok(!m.escaped,outcome)
     assert.ok(m.done&&m.reason)
+    assert.equal(m.reason,closingWire(id,m.lastWatch.task.kind))
     assert.equal(m.route,route)
     assert.equal(m.watchRoute,watchRoute)
     assert.equal(m.lost+m.rescued,6)
     if(watchRoute)assert.ok(m.lost>=2)
-    assert.ok(m.lastWatch.leg===4&&g.time>320,outcome)
-    assert.ok(m.lastWatch.raids>=5&&m.watchEnding)
-    assert.ok(seen.size>=8&&messages.size>=12)
+    assert.equal(m.lastWatch.leg,2,outcome)
+    assert.deepEqual(m.lastWatch.orders,assignments(id,watchRoute))
+    assert.ok(m.lastWatch.raids>=2&&m.watchEnding)
+    assert.ok(seen.size>=6&&messages.size>=8)
     const result={...m}
     updateMission(g)
     assert.deepEqual(m,result)
@@ -360,11 +362,17 @@ test('the Minsk convoy escapes when the player fails to cover the exit',()=>{
 })
 
 
-test('every second act requires a split command at distinct, navigable positions',()=>{
+test('both routes together cover all four assignments with distinct endings and a navigable split defense',()=>{
   const routes=new Set()
   for(const id of Object.keys(missionPlans)){
     const p=watches[id]
     assert.equal(p.dispatches.length,4)
+    const branches=[0,1].map(index=>assignments(id,index))
+    assert.ok(branches.every(list=>list.length===2&&list.every(Boolean)))
+    assert.deepEqual(new Set(branches.flat()),new Set(p.dispatches))
+    assert.notEqual(routeBrief(id,0),routeBrief(id,1))
+    const ending=branches.map(list=>closingWire(id,list.at(-1).kind))
+    assert.ok(ending.every(Boolean)&&ending[0]!==ending[1])
     const order=p.dispatches.map(s=>s.kind).join('/')
     assert.ok(!routes.has(order),id+' repeated the same sequence')
     routes.add(order)
@@ -412,6 +420,37 @@ test('the raid sacrifices two signalmen, leaving the first dispatch intact',()=>
   assert.deepEqual([m.route,m.watchRoute,m.lost],[0,1,2])
   assert.equal(m.lastWatch.task.posts.length,2)
   assert.equal(selectRoute(g,0),false)
-  assert.ok(m.hint.includes('25 秒'))
+  assert.match(m.hint,/无需进驻/)
 })
 
+
+test('late battery destruction counts at range without a compulsory occupation timer',()=>{
+  const g=signalFromTheMole(),m=g.mission
+  assert.equal(selectRoute(g,1),true)
+  const posts=m.lastWatch.task.posts.map(id=>g.entities.find(e=>e.id===id))
+  for(const post of posts){
+    assert.ok(!army(g).some(e=>Math.hypot(post.x-e.x,post.y-e.y)<6))
+    post.hp=0
+  }
+  updateMission(g)
+  assert.equal(m.lastWatch.task.kind,'hunt')
+  assert.equal(m.rescued,4)
+  assert.equal(m.lost,2)
+})
+test('lost contact advances to the convoy, which moves without repeated escort orders',()=>{
+  const g=signalFromTheMole(),m=g.mission
+  selectRoute(g,0)
+  // Run out the six roll-call deadlines without moving the rescue teams.
+  for(let i=0;i<6;i++){
+    g.time=m.lastWatch.limit
+    updateMission(g)
+  }
+  assert.equal(m.lost,6)
+  const task=m.lastWatch.task
+  assert.equal(task.kind,'convoy')
+  advance(g,1)
+  const trucks=g.entities.filter(e=>task.trucks.includes(e.id))
+  assert.equal(trucks.length,2)
+  assert.ok(trucks.every(t=>t.order==='move'))
+  assert.equal(g.winner,null)
+})

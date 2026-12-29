@@ -28,6 +28,9 @@ async function run(browser,url){
     assert.equal(await speed.inputValue(),'1')
     assert.equal(await inertia.inputValue(),'1')
     assert.equal(await p.locator('#edgeSpeed').isDisabled(),true)
+    const weather=p.locator('[data-setting=weather]')
+    assert.equal(await weather.inputValue(),'auto')
+    await weather.selectOption('lite')
     await speed.press('End')
     await inertia.press('Home')
     assert.equal(await p.locator('#touchSpeedValue').innerText(),'2.5×')
@@ -46,6 +49,8 @@ async function run(browser,url){
     }
     await p.reload()
     await act('settings')
+    assert.equal(await weather.inputValue(),'lite')
+    await weather.selectOption('day')
     assert.equal(await speed.inputValue(),'2.5')
     assert.equal(await inertia.inputValue(),'0')
     await act('back')

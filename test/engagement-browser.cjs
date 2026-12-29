@@ -52,7 +52,7 @@ async function check(browser,base){
         send(name,pan,distance,rate)
       },1)
       window.setup=(scene)=>{
-        w.tick=null;w.history.clear();w.recoil.clear();w.tracks=[]
+        w.tick=null;w.history.clear();w.recoil.clear();w.imprints.prints=[];w.imprints.pits=[]
         w.stage.pending=[];w.lastEvent=0;w.effects=[];w.lastFog=-1
         units=[];events=[];uid=300;g.entities=[];g.events=[]
         window.tape=[]

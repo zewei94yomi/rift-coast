@@ -348,7 +348,9 @@ function preferences(){
     ${camera('edgeSpeed','鼠标滚屏速度',edgeSpeedRange)}
     ${camera('touchSpeed','单指拖图速度',{min:.5,max:2.5})}
     ${camera('touchInertia','松手滑行惯性',{min:0,max:2})}</div>
-    <label class="safe-choice">顶部避让<select data-setting="clearance" id="clearance">${['auto','0','16','24','32','44','56'].map((n,i)=>'<option value="'+n+'" '+(String(settings.clearance??'auto')===n?'selected':'')+'>'+(!i?'自动':i===1?'仅系统安全区':n+' 像素')+'</option>').join('')}</select></label>
+    <div class="sky-options"><label class="safe-choice">环境<select data-setting="weather" aria-label="战场环境">
+      ${[['auto','动态'],['lite','精简'],['day','常昼']].map(([k,v])=>'<option value="'+k+'" '+(settings.weather===k?'selected':'')+'>'+v+'</option>').join('')}</select></label>
+    <label class="safe-choice">顶部避让<select data-setting="clearance" id="clearance">${['auto','0','16','24','32','44','56'].map((n,i)=>'<option value="'+n+'" '+(String(settings.clearance??'auto')===n?'selected':'')+'>'+(!i?'自动':i===1?'仅系统安全区':n+' 像素')+'</option>').join('')}</select></label></div>
     <h3>单人游戏速度</h3>${seg('speed',{'0.75':'0.75×','1.0':'1×','1.5':'1.5×','2.0':'2×'},settings.speed)}
     <div class="row">${act('back','完成',true)}</div>`)
   showEdgeSpeed()
@@ -411,6 +413,20 @@ function result(){
     ${stats?`<div class="results">${Object.entries({income:'总收入',built:'建造',trained:'生产',destroyed:'摧毁',lost:'损失'}).map(([k,l])=>`<div><small>${l}</small><b>${stats[k].toLocaleString()}</b></div>`).join('')}</div>`:''}
     ${recap}${room&&!host?'<p>等待房主发起下一局。</p>':''}
     <div class="row">${act('leave','返回主菜单')}${host?act('reopen','返回房间'):''}${room?(host?act('start','再战一局',true,!(room.canStart??room.connected.every(Boolean))):''):act('deploy','再战一局',true)}</div>`,false,'')
+}
+// Let the browser present the order before building a large isometric map.
+// LAN snapshots must remain synchronous so that a later packet cannot race it.
+async function deployLocal(create){
+  const plate=document.createElement('div')
+  plate.className='preparing'
+  plate.setAttribute('role','status')
+  plate.innerHTML='<span><i></i>正在展开战术地图</span>'
+  document.body.append(plate)
+  const screen=mode
+  try{
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+    if(mode===screen&&!room)begin(create())
+  }finally{plate.remove()}
 }
 function begin(state,player=0,round=0){
   hide()
@@ -481,9 +497,9 @@ async function handle(b){
       return show('china','中国抗战 · 退信请转',dossier,true,'campaign')
     case 'launch':{
       const options=missionSettings()
-      return prologue(show,options[0],()=>begin(createMission(...options)))
+      return prologue(show,options[0],()=>deployLocal(()=>createMission(...options)))
     }
-    case 'restart':return begin(createMission(battle.g.mission.id,battle.g.mission.difficulty,battle.g.superWeapons))
+    case 'restart':return deployLocal(()=>createMission(battle.g.mission.id,battle.g.mission.difficulty,battle.g.superWeapons))
     case 'wires':return orders(show,battle)
     case 'objective':return locate(battle)
     case 'goMarker':hide();return locate(battle,Number(value))
@@ -525,7 +541,7 @@ async function handle(b){
       }
       return solo()
     case 'rules':control=value==='control';fleetStart=value==='fleet';if(control||fleetStart)formation='1v1';return solo()
-    case 'deploy':return begin(createGame(soloOptions()))
+    case 'deploy':return deployLocal(()=>createGame(soloOptions()))
     case 'lan':return lan()
     case 'join':return net.join($('code').value)
     case 'create':return net.create({mode:'custom',faction,country:playerCountry[faction]})
@@ -587,6 +603,7 @@ dialog.addEventListener('change',async e=>{
 dialog.addEventListener('input',e=>{
   const el=e.target, key=el.dataset.setting
   if(!key)return
+  if(key==='weather'){settings.weather=el.value;updateAudio();return}
   if(key==='clearance'){
     settings.clearance=el.value
     fitViewport();updateAudio();return

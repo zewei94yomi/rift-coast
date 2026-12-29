@@ -2,6 +2,7 @@
 // field orders are fictional. The two timelines track different signals units.
 import {dispatches,latest,isWatch,roll,trace,homecoming} from './ledger.js'
 import {playReel,still,plate} from './reel.js'
+import {routeBrief} from './last-watch.js'
 import {crossroads} from './crossroads.js'
 import {missionPlans,selectRoute} from './missions.js'
 import {icon} from './icons.js'
@@ -213,7 +214,8 @@ export function brief(show,action='',value=''){
     ${art(j)}<span><small>${pad(j+1)}　${e.date}</small><strong>${e.place}</strong></span><em>${stamp(key)}</em></button>`
   }).join('')
   const count=side.ids.filter(key=>isWatch(records[key])).length
-  const speed=settings.speed,playtime='约 '+Math.round(9/speed)+'–'+Math.round(13/speed)+' 分钟'
+  const speed=settings.speed,[low,high]=plan.minutes
+  const playtime='约 '+Math.round(low/speed)+'–'+Math.round(high/speed)+' 分钟'
   const frontsNav=Object.entries(fronts).map(([key,f])=>`<button class="route ${key===front?'selected':''}" aria-pressed="${key===front}" data-act="front" data-value="${key}"><i class="glyph insignia"></i>${f.name}<span>${f.title}</span></button>`).join('')
   panel(show,'story','剧情战役',`
     <section class="route-switch">${frontsNav}<button class="route draft" data-act="china">${icon('book')}中国抗战构思</button><small>${saved?count+' / '+side.ids.length+'　已完成':'仅本次有效'}</small></section>
@@ -221,7 +223,7 @@ export function brief(show,action='',value=''){
       <div class="itinerary">${line}</div>
       <div class="dispatch">
         <div class="vista">${art(i)}
-          <div class="playtime" title="不含暂停与过场，实际用时取决于战术和路线"><b>约 9–13 游戏分钟</b><span>${speed}× 实际${playtime}</span></div>
+          <div class="playtime" title="不含暂停与过场，实际用时取决于战术和路线"><b>约 ${low}–${high} 游戏分钟</b><span>${speed}× 实际${playtime}</span></div>
           <div class="caption"><small>${c.date}　 /　${COUNTRIES[plan.country].name}　 /　${c.kind}</small>
           <strong>${c.name}</strong></div>
           <button class="history-link" data-act="archive">${icon('book')}史实与档案</button>
@@ -259,7 +261,9 @@ export function archive(show){
     <h3>两封急电　·　两次抉择</h3>
     <p>战斗中收到来电后，点「电报」暂停并决定去向。未回复时，36 个游戏秒后执行首项。当前 ${settings.speed} 倍速，每 1 秒推进 ${settings.speed} 个游戏秒，过场与暂停不计时。</p>
     ${crossroads[id].paths.map((p,i)=>`<p><b>${r?.paths&(1<<i)?'✓':'○'}　${p.name}</b>　${p.task}</p>`).join('')}
-    <p>首令达成后，第二封急电会暂停战斗。选「接他们回来」可全力搜救两班通信兵，选「掩护大队」可削弱敌人的后续反击。此后还有四道命令。</p>
+    <p>首令达成后，第二封急电会暂停战斗。选定一路，再完成该线的两项任务即可过关。另一条线交给友军。恢复后 60 秒未回复按甲案行动。</p>
+    <p><b>甲　接他们回来</b>　搜救 → ${routeBrief(id,0)}。救回至少五人，补满支援点。</p>
+    <p><b>乙　掩护大队</b>　拔点 → ${routeBrief(id,1)}。两名班长断后，敌军反击减弱。</p>
     ${r?`<h3>战后记录　·　最高难度 ${difficulties[r.difficulty]}　·　最快 ${time(r.time)}</h3>`:''}
     ${isWatch(r)?`${crewLine(r)}<p>${dispatches[id].after}</p><p>${outcome(id,r)}</p><button class="action" id="replayLetter">重看尾声</button>`:r?`<p>早期档案　·　${c.after}</p>`:''}
     ${fieldLog(side)}
@@ -358,7 +362,7 @@ function chooseOrder(m,g){
     <div><b>${chapter.heading}</b><p>${chapter.voice}</p></div></section>`:''
   return `${interception}<section class="fork"><p>${d.question||d.call}</p>
     <div>${d.paths.map((path,i)=>`<button type="button" data-act="flankOrder" data-value="${i}">
-      <strong>${i?'乙':'甲'}　${path.name}</strong><span>${path.task}</span>
+      <strong>${i?'乙':'甲'}　${path.name}</strong>${path.route?`<span><b>${path.route}</b></span>`:''}<span>${path.task}</span>
     </button>`).join('')}</div>
     <small>点选即执行　·　战斗已暂停　·　恢复后 ${Math.ceil(m.replyBy-g.time)} 游戏秒未回复则按甲案行动</small></section>`
 }
@@ -371,7 +375,7 @@ export function orders(show,b){
   panel(show,'orders',c.place+'　·　作战电报',`
     <h3>${m.stage}　${m.objective}　${m.progress}</h3>
     ${m.operation&&!m.lastWatch?`<p class="dispatch-note"><b>${crossroads[m.id].paths[m.route].name}</b>　${crossroads[m.id].paths[m.route].task}</p>`:''}
-    ${m.lastWatch?`<div class="watch-status">后段 ${m.lastWatch.leg+1} / 5　·　已归队 ${m.rescued}　·　失联 ${m.lost}　·　待接应 ${6-m.rescued-m.lost}</div>`:''}
+    ${m.lastWatch?`<div class="watch-status">${m.lastWatch.leg===2?'最后任务':'后段 '+(m.lastWatch.leg+1)+' / 3'}　·　${routeBrief(m.id,m.watchRoute)}<br>已归队 ${m.rescued}　·　失联 ${m.lost}　·　待接应 ${6-m.rescued-m.lost}</div>`:''}
     <p>${m.hint||c.tip} 初始指挥中心必须存活。</p>
     <div class="comm-log">${history}</div>
     <div class="commend">${m.bonusMet?'★':'☆'}　${m.bonus}</div>
@@ -452,8 +456,8 @@ export function missionHud(b){
     if(m.stage>1)sound('ready')
   }
   const line=$('objective').querySelector('small')
-  const number=m.lastWatch?.task?'后 '+(m.lastWatch.leg+1)+'/5':pad(m.stage)
-  const text=(b.world.w<460?'':number+'　')+m.progress
+  const number=m.lastWatch?.task?(m.lastWatch.leg===2?'终局':'后 '+(m.lastWatch.leg+1)+'/3'):pad(m.stage)
+  const text=(b.world.w<460&&number!=='终局'?'':number+'　')+m.progress
   if(line.textContent!==text)line.textContent=text
   if(m.message!==b.lastWire){
     b.lastWire=m.message

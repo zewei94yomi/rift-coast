@@ -99,6 +99,8 @@ async function verify(browser, base, touch, width, height, seed) {
   await press('level','easy')
   if(touch)await press('rules','control')
   await press('deploy')
+  // The terrain loading indicator precedes the match HUD.
+  await page.waitForSelector('#match #catalog button:visible')
   assert.equal(await page.locator('#control').isVisible(),touch)
   if(browser.browserType()===chromium){
     await press('full')
