@@ -37,7 +37,7 @@ async function verify(browser,url,touch) {
     await press('seed',4)
     await press('faction',faction)
     await press('level','easy')
-    await press('deploy')
+    await page.locator('#soloRelay').check();await press('deploy')
     await visible('#catalog [data-value=shipyard]')
     const {width:w,height:h}=await page.locator('#view').boundingBox()
     const z=Math.max(.51,Math.min(1.48,w/965,h/680))

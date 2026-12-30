@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   BEACON_RADIUS, BEACON_SIGHT, SUPPORT, DEFS, defFor, barrageShells, canSupport, command,
-  createGame, createMap, step, visible
+  createGame, createMap, step, visible, inSensorRange, spawn
 } from '../public/sim.js'
 
 const wait=(g,seconds)=>{
@@ -15,7 +15,7 @@ const halt=(g,e,x=e.x,y=e.y)=>{
   issue(g,e.owner,{kind:'stop',ids:[e.id]})
 }
 const fresh=(seed=1,control=false)=>{
-  const g=createGame({ai:false,seed,control})
+  const g=createGame({ai:false,seed,control,relay:true})
   for (const e of g.entities) if (e.type==='harvester') halt(g,e)
   return g
 }
@@ -42,18 +42,22 @@ test('a five-second capture pauses on contact and transfers sight, income and ch
   assert.equal(a.charge,48)
   assert.ok(g.events.some(e=>e.kind==='capture' && e.owner===0))
   halt(g,left,14,52)
-  assert.equal(visible(g,0,b.x+BEACON_SIGHT,b.y),true)
-  assert.equal(visible(g,0,b.x+BEACON_SIGHT+.1,b.y),false)
+  assert.equal(inSensorRange(g,0,b.x+BEACON_SIGHT,b.y),true)
+  assert.equal(inSensorRange(g,0,b.x+BEACON_SIGHT+.1,b.y),false)
   wait(g,5)
-  assert.deepEqual([a.money,z.money],[6060,6000])
-  assert.deepEqual([a.charge,z.charge],[63,53])
+  assert.deepEqual([a.money,z.money],[6000,6000])
+  assert.deepEqual([a.charge,z.charge],[54,53])
+  wait(g,5)
+  assert.deepEqual([a.money,z.money],[6020,6000])
+  assert.deepEqual([a.charge,z.charge],[60,58])
   halt(g,right,b.x+.5,bY)
   wait(g,5)
   assert.equal(b.owner,1)
-  assert.equal(visible(g,0,b.x,b.y),false)
-  assert.equal(a.money,6060)
-  wait(g,5)
-  assert.equal(z.money,6060)
+  assert.equal(inSensorRange(g,0,b.x,b.y),false)
+  assert.equal(visible(g,0,b.x,b.y),true)
+  assert.equal(a.money,6020)
+  wait(g,10)
+  assert.equal(z.money,6020)
   wait(g,90)
   assert.equal(a.charge,100)
   assert.equal(z.charge,100)
@@ -184,7 +188,7 @@ test('support validates charge, sight, terrain, population and eligibility on sn
 for (const seed of [1,2,3]) test('map '+seed+' supports a timed centre drop onto separate passable tiles',()=>{
   const g=fresh(seed), p=g.players[0], map=createMap(seed)
   halt(g,unit(g,'scout'),35.5,35.5)
-  wait(g,15)
+  wait(g,18)
   const cost=SUPPORT.drop.cost, charge=p.charge
   const {x,y}=g.beacon
   const before=g.entities.length
@@ -262,14 +266,14 @@ test('seven shells land after public warning, retreating and friendly units surv
   assert.equal(scout.hp,defFor(g,scout.owner,scout.type).hp)
 })
 
-test('field promotions at one, three and six kills restore health and boost attack',()=>{
+test('field promotions at three, eight and sixteen equal-value kills restore health and boost attack',()=>{
   const g=fresh(), tank=unit(g,'tank')
   halt(g,tank,33.5,46.5)
   tank.hp=150
-  const opponents=g.entities.filter(e=>e.owner===1 && e.type!=='harvester' && DEFS[e.type].kind==='unit')
-  const ranks=[1,1,2,2,2,3]
+  const ranks=Array.from({length:16},(_,i)=>i<2?0:i<7?1:i<15?2:3)
   const hp=()=>150+tank.rank*Math.round(.10*DEFS.tank.hp)
-  for (const [n,victim] of opponents.entries()) {
+  for (const n of ranks.keys()) {
+    const victim=spawn(g,1,'tank',36.5,46.5)
     // Suppress return fire so the only health change is the veteran bonus.
     victim.disabledUntil=g.time+3
     halt(g,victim,36.5,46.5)
@@ -280,7 +284,7 @@ test('field promotions at one, three and six kills restore health and boost atta
     assert.equal(tank.rank,ranks[n])
     assert.equal(tank.hp,hp())
     assert.equal(tank.kills,n+1)
-    if ([0,2,5].includes(n)) assert.ok(g.events.some(e=>e.kind==='veteran' && e.rank===tank.rank && e.source===tank.id))
+    if ([2,7,15].includes(n)) assert.ok(g.events.some(e=>e.kind==='veteran' && e.rank===tank.rank && e.source===tank.id))
   }
   const truck=unit(g,'harvester',1)
   halt(g,truck,36.5,46.5)
@@ -292,7 +296,7 @@ test('field promotions at one, three and six kills restore health and boost atta
 
 test('all AI doctrines contest the station and use support, with a longer opening for beginners',()=>{
   for(const [ai,raid,support] of [['easy',130,100],['normal',72,62],['hard',29,25]]) for(const seed of [1,2,3]){
-    const g=createGame({seed,ai})
+    const g=createGame({seed,ai,relay:true})
     let shot, captured=false, assisted
     for(let i=0;i<(raid+20)*20;i++){
       step(g)

@@ -1,6 +1,6 @@
 // Issue real player orders. The browser smoke test uses this same function
 // after clicking through the second dispatch, so keep it self-contained.
-export function operateWatch(g,command,DEFS){
+export function operateWatch(g,command,DEFS,inSensorRange){
   const m=g.mission,o=m.lastWatch.task,p=g.players[0]
   let units=g.entities.filter(e=>e.owner===0&&DEFS[e.type].kind==='unit'&&!DEFS[e.type].utility&&!DEFS[e.type].naval)
   const send=(team,point)=>{
@@ -91,7 +91,10 @@ export function operateWatch(g,command,DEFS){
     const cover=protectDepot?g.entities.find(e=>e.id===m.depot):
       m.id==='kursk'&&o.kind==='convoy'?g.entities.find(e=>o.trucks.includes(e.id)):null
     const dest=cover||(m.id==='normandy'&&p.charge>=70&&units.length<16?m.beach:site)
-    const result=command(g,0,{kind:dest===m.beach?'paradrop':'drop',x:dest.x,y:dest.y})
+    // Reinforce a field position that still has spotters. A previously
+    // explored site can now be deep in hostile territory.
+    const covered=!inSensorRange||inSensorRange(g,0,dest.x,dest.y)
+    const result=covered&&command(g,0,{kind:dest===m.beach?'paradrop':'drop',x:dest.x,y:dest.y})
     if(result!==true&&m.beach){
       // A shore party out of contact cannot see the inland objective.
       // Drop fresh troops at the nearest position held by the party.

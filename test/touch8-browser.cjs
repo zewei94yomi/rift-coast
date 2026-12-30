@@ -55,7 +55,7 @@ async function run(browser,url){
     assert.equal(await inertia.inputValue(),'0')
     await act('back')
     await act('solo')
-    await act('deploy')
+    await p.locator('#soloRelay').check();await act('deploy')
     await act('beacon')
     // A mouse drag still tracks the pointer exactly with touch speed at 2.5×.
     const before=await cam()

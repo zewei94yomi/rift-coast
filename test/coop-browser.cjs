@@ -51,6 +51,8 @@ async function run(){
     assert.equal(await slots(guest,3,'bot').inputValue(),'easy')
     assert.equal(await guest.page.locator('#warMap').inputValue(),'9')
     assert.equal(await guest.page.locator('[data-act=start]').count(),0)
+    await host.page.locator('#roomRelay').selectOption('on')
+    await guest.page.waitForFunction(()=>document.querySelector('#roomRelay')?.value==='on')
     await host.press('start')
     for(const {page,press} of [host,guest]){
       await page.waitForSelector('#catalog button')

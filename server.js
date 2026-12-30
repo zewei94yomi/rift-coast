@@ -8,8 +8,8 @@ import { stat, realpath } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Survey, observedEvent, oreReport } from './public/vision.js';
-import { createGame, step, command, visible, allied, side, spottedBy } from './public/sim.js';
+import { observedEvent, oreReport } from './public/vision.js';
+import { createGame, step, explorationFor, surveyTeams, command, productionCostWarning, visible, allied, side, spottedBy } from './public/sim.js';
 import { RULES_VERSION } from './public/version.js';
 import { BATTLEFIELDS, maxPlayers, supportsFleet } from './public/map.js';
 import { landPresets } from './public/formations.js';
@@ -112,22 +112,25 @@ function validateOrder(input,size) {
       Number.isSafeInteger(index) && index>=0 && index<32 &&
       (itemId===undefined || Number.isSafeInteger(itemId) && itemId>0) && {kind, queue, index, itemId};
   }
-  if (!['place','move','escort','skipPoint','undoPoint','attackMove','patrol','guard','attack','forceAttack','demolish','engineer','harvest','stop','rally','repair','sell','expand','load','unload'].includes(kind)) return false;
+  if (!['place','move','escort','skipPoint','undoPoint','attackMove','patrol','guard','attack','forceAttack','demolish','engineer','harvest','stop','rally','repair','sell','primary','relocate','expand','load','unload'].includes(kind)) return false;
   if (kind !== 'place' && (!Array.isArray(ids) || !ids.length || ids.length > 512 ||
       !ids.every(id => Number.isSafeInteger(id) && id >= 0))) return false;
-  if (['place','move','attackMove','patrol','rally','unload'].includes(kind) || x != null || y != null) {
+  if (['place','relocate','move','attackMove','patrol','rally','unload'].includes(kind) || x != null || y != null) {
     if (![x,y].every(n => Number.isFinite(n) && n >= -1 && n <= size+1)) return false;
   }
   if ((target != null || kind==='escort' || kind==='load' || kind==='forceAttack') && !Number.isSafeInteger(target)) return false;
-  if (kind==='place' && queue!==undefined) {
-    if (!['build','defense'].includes(queue)) return false;
-    return {kind,queue,x,y};
+  if (kind==='place') {
+    if (queue!==undefined && !['build','defense'].includes(queue)) return false;
+    const {single,wallLinks}=input;
+    if (single!==undefined && typeof single!=='boolean') return false;
+    if (wallLinks!==undefined && (typeof wallLinks!=='string' || !/^[0-5]{4}$/.test(wallLinks))) return false;
+    return {kind,queue,x,y,single,wallLinks};
   }
   if (kind==='demolish' || kind==='engineer' && target==null) {
     if (![x,y].every(n=>Number.isFinite(n) && n>=0 && n<size)) return false;
     return {kind,ids,x,y};
   }
-  return {kind, ids:kind === 'place' ? undefined : ids, x, y, target, append:kind==='move'&&input.append===true};
+  return {kind, ids, x, y, target, append:kind==='move'&&input.append===true};
 }
 
 function makePlayer() {
@@ -243,8 +246,8 @@ function configure(room, player, settings) {
     return;
   }
   if (room.game) throw err(409, '开局后无法更改作战设置');
-  const {mode, ai, faction, country, cpuCountry, seed, seat=player, team, bot, fleetStart, superWeapons} = settings;
-  if (!options.length || options.some(k=>!['mode','ai','seed','faction','country','cpuCountry','team','seat','bot','fleetStart','superWeapons','preset'].includes(k)))
+  const {mode, ai, faction, country, cpuCountry, seed, seat=player, team, bot, fleetStart, superWeapons, relay} = settings;
+  if (!options.length || options.some(k=>!['mode','ai','seed','faction','country','cpuCountry','team','seat','bot','fleetStart','superWeapons','relay','preset'].includes(k)))
     throw err(400, '未知房间设置');
   if (!host && (seat!==player || options.some(k=>!['faction','country','team','seat'].includes(k))))
     throw err(403, '仅房主可以更改其他席位、电脑和战场');
@@ -253,6 +256,7 @@ function configure(room, player, settings) {
   if (seed!==undefined && !validSeed(seed)) throw err(400, '请选择有效战场');
   if (faction!==undefined && !['allies','soviet'].includes(faction)) throw err(400, '请选择阵营');
   if (fleetStart!==undefined && typeof fleetStart!=='boolean') throw err(400, '请选择有效开局');
+  if (relay!==undefined && typeof relay!=='boolean') throw err(400, '请选择有效的中继站规则');
   if (superWeapons!==undefined && typeof superWeapons!=='boolean') throw err(400, '请选择有效的超级武器规则');
   if (settings.preset!==undefined && typeof settings.preset!=='string') throw err(400, '未知组队方案');
   if (bot!==undefined && bot!==null && !validLevel(bot)) throw err(400, '请选择电脑难度');
@@ -260,7 +264,7 @@ function configure(room, player, settings) {
 
   // Validate a draft so rejected mixed edits cannot partially change the room.
   const draft = {...room, mode:mode??room.mode, ai:ai??room.ai, seed:seed??room.seed,
-    fleetStart:fleetStart??room.fleetStart, superWeapons:superWeapons??room.superWeapons, teams:[...room.teams], factions:[...room.factions],
+    relay:relay??room.relay, fleetStart:fleetStart??room.fleetStart, superWeapons:superWeapons??room.superWeapons, teams:[...room.teams], factions:[...room.factions],
     countries:[...room.countries], bots:[...room.bots]};
   if (draft.mode!==room.mode) {
     if (draft.mode==='custom') {
@@ -330,7 +334,7 @@ function info(room, player) {
   const owners = seatOwners(room), reason = blocked(room);
   return {
     code:room.code, player, host:room.host, owner:owners[player], owners, urls:room.urls, round:room.round, seed:room.seed,
-    mode:room.mode, ai:room.ai, factions:room.factions, version:room.version, fleetStart:room.fleetStart, superWeapons:room.superWeapons,
+    mode:room.mode, ai:room.ai, factions:room.factions, version:room.version, relay:room.relay, fleetStart:room.fleetStart, superWeapons:room.superWeapons,
     countries:room.countries, cpuCountry:room.mode==='coop'?coopCountry(room):undefined,
     teams:room.teams, bots:room.bots, slots:room.players.map((_,i)=>slot(room,i)),
     formation:room.formation||null, duo:!!room.duo,
@@ -346,7 +350,7 @@ function start(room,seed=room.seed) {
   if (!validSeed(seed) || seats.length>maxPlayers(seed)) throw err(400, '请选择有效战场');
   const draft={...room,seed};
   resizeLobby(draft);
-  const options = {seed, mode:room.mode, superWeapons:room.superWeapons, fleetStart:room.fleetStart && supportsFleet(seed)};
+  const options = {seed, mode:room.mode, relay:room.relay, superWeapons:room.superWeapons, fleetStart:room.fleetStart && supportsFleet(seed)};
   if (room.mode==='custom') {
     options.teams = seats.map(i=>draft.teams[i]);
     options.bots = seats.map(i=>room.bots[i]);
@@ -367,7 +371,7 @@ function start(room,seed=room.seed) {
   Object.assign(room,draft);
   room.fleetStart = options.fleetStart;
   room.game = game;
-  room.exploration = new Map();
+  surveyTeams(room.game);
   room.pings = [];
   room.round++;
   announce(room);
@@ -385,18 +389,14 @@ function announce(room) {
 function teamView(room, owner) {
   const g = room.game;
   const friendly = obj => allied(obj.owner,owner,g);
-  // Only allied sensors can reveal a contact. Narrow their list once, so
-  // four opposing armies don't each scan every enemy for every contact.
-  const sensors = {...g,entities:g.entities.filter(friendly)};
+  // Apply ongoing detection and explored terrain for this team only.
+  const chart=explorationFor(g,owner);
+  const sensors = {...g,chart,entities:g.entities.filter(friendly)};
   const inSight = obj => friendly(obj) || visible(sensors,owner,obj.x,obj.y);
-  const team = side(owner,g);
-  if (!room.exploration.has(team)) room.exploration.set(team,new Survey(g.size));
-  const survey=room.exploration.get(team);
-  survey.reveal(sensors,owner);
-  survey.ores=oreReport(survey.ores,g.ores,o=>visible(sensors,owner,o.x,o.y));
+  chart.ores=oreReport(chart.ores,g.ores,o=>visible(sensors,owner,o.x,o.y));
   const entities=g.entities.filter(e=>spottedBy(sensors,owner,e));
   return {
-    entities,ores:survey.ores,
+    entities,ores:chart.ores,
     flights:g.flights.filter(inSight),
     // Exposure timers and source IDs stay server-side. Terrain landmarks
     // themselves contain only public durability values used in pathfinding.
@@ -408,6 +408,28 @@ function teamView(room, owner) {
 
 // Keep an acknowledged stream baseline, never a room-wide previous frame.
 // A stalled seat skips frames, so deltas must refer to its own last write.
+// Cumulative changed words are computed per stream, so a stalled player
+// catches up on the next delivered frame. Never transmit an opponent's map.
+const charts=new WeakMap();
+function terrainChanges(stream,chart,restore){
+  const {known,version}=chart;
+  let prev=charts.get(stream);
+  if(restore||prev?.chart!==chart){
+    prev={chart,words:new Uint32Array(known.length)};
+    charts.set(stream,prev);
+  }
+  if(prev.version===version)return;
+  prev.version=version;
+  if(restore){
+    prev.words.set(known);
+    return {exploration:Buffer.from(known.buffer).toString('base64')};
+  }
+  const terrainDelta=[];
+  for(let i=0;i<known.length;i++){
+    if(known[i]!==prev.words[i])terrainDelta.push(i,prev.words[i]=known[i]);
+  }
+  if(terrainDelta.length)return {terrainDelta};
+}
 const mineralFrames=new WeakMap();
 function minerals(stream,game,ores,restore){
   const prev=mineralFrames.get(stream);
@@ -448,15 +470,14 @@ function snapshot(room, index, views=new Map(), restoring=false) {
     allied(i,owner,g) ? {faction:p.faction, power:p.power, used:p.used} : {});
   const entities = view.entities.map(e=>{
     if (e.owner===owner) return e;
-    const {rally, goal, order, route, routeBlocked, mineBlocked, unloadBlocked, following, cargo, gems, cargoTypes, cargoIds, boarding, ...publicUnit} = e;
+    const {rally, goal, order, route, routeBlocked, unpackLimit, mineBlocked, unloadBlocked, following, cargo, gems, cargoTypes, cargoIds, boarding, ...publicUnit} = e;
     return publicUnit;
   });
   const flights = view.flights.map(({target,ground,carrier,...flight})=>
     flight.owner===owner ? {...flight,carrier} : flight);
   const events = view.events.filter(e=>e.kind!=='deposit' || e.owner===owner);
-  // Join a running match with the survey, never a list of old contacts.
-  const exploration=restoring?Buffer.from(room.exploration.get(team).known.buffer).toString('base64'):undefined;
-  res.write(line({game:{...g, ...minerals(res,g,view.ores,restoring), players, entities, events, exploration, flights, radiation:view.radiation, pings:view.pings}}));
+  const terrain=terrainChanges(res,explorationFor(g,owner),restoring);
+  res.write(line({game:{...g, ...minerals(res,g,view.ores,restoring), players, entities, events, ...terrain, flights, radiation:view.radiation, pings:view.pings}}));
 }
 
 function broadcast(room) {
@@ -522,14 +543,14 @@ export function createLanServer({ reconnectMs = 45_000 } = {}) {
       const players = custom ? [host,null,null,null] : [host,null];
       const room = {
         code, host:0, players, game:null, round:0, version:0, seed:custom ? 8 : 1,
-        mode:data.mode??'pvp', ai:custom ? 'easy' : 'normal', fleetStart:false, superWeapons:true, pings:[],
+        mode:data.mode??'pvp', ai:custom ? 'easy' : 'normal', fleetStart:false, relay:false, superWeapons:true, pings:[],
         factions:players.map((_,i)=>defaultFaction(i)), bots:players.map(()=>null),
         countries:players.map((_,i)=>seatCountry(i)),
         teams:players.map((_,i)=>data.mode==='coop' ? 0 : i),
         urls:urls(req.socket.localPort).map(base => base + '?room=' + code),
       };
-      if (data.faction!==undefined || data.country!==undefined || data.cpuCountry!==undefined || data.superWeapons!==undefined)
-        configure(room,0,{faction:data.faction,country:data.country,cpuCountry:data.cpuCountry,superWeapons:data.superWeapons});
+      if (data.faction!==undefined || data.country!==undefined || data.cpuCountry!==undefined || data.superWeapons!==undefined || data.relay!==undefined)
+        configure(room,0,{faction:data.faction,country:data.country,cpuCountry:data.cpuCountry,superWeapons:data.superWeapons,relay:data.relay});
       rooms.set(code,room);
       return {code, token:host.token};
     }
@@ -590,6 +611,8 @@ export function createLanServer({ reconnectMs = 45_000 } = {}) {
         return {};
       }
       const result = command(room.game,owner,order);
+      if (result==='资金不足' && (order.kind==='build'||order.kind==='train'))
+        throw err(400,productionCostWarning(room.game,owner,order.type));
       if (result !== true) throw err(400, result || '指令无效');
       if (room.game.winner != null || order.kind==='surrender') { announce(room); broadcast(room); }
       return {};

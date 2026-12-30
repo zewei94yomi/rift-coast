@@ -86,7 +86,7 @@ async function check(browser,base){
     await checkSpeed(3.4)
     await act('back')
     await act('solo')
-    await act('deploy')
+    await page.locator('#soloRelay').check();await act('deploy')
     await act('beacon')
     await center()
     await scroll(0,340,-1,0)

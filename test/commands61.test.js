@@ -135,3 +135,77 @@ test('LAN allies share placement reach but keep ownership, technology and power 
   assert.equal(await host.send({kind:'train',type:'rifle'}),false)
   assert.equal(await ally.send({kind:'train',type:'rifle'}),true)
 })
+
+test('LAN production exits are private, respect seat ownership and can switch across allied bases',async t=>{
+  const {host,ally,advance}=await room(t)
+  const owner=ally.info.owner
+  for(const near of [ally,host]){
+    assert.equal(await ally.send({kind:'build',type:'barracks'}),true)
+    await advance(8)
+    assert.equal(await ally.send({kind:'place',...barracksSite(near)}),true)
+    await advance(.2)
+  }
+  const exits=ally.game.entities.filter(e=>e.owner===owner&&e.type==='barracks')
+  assert.equal(exits.length,2)
+  const site=exits[1]
+  const order={kind:'primary',ids:[site.id]}
+  assert.equal(await host.send(order),false)
+  assert.equal(await ally.send({kind:'train',type:'rifle'}),true)
+  assert.equal(await ally.send(order),true)
+  await advance(.2)
+  assert.equal(ally.game.players[owner].primary.barracks,site.id)
+  assert.equal(host.game.players[owner].primary,undefined)
+  await advance(3)
+  assert.ok(ally.game.entities.some(u=>u.owner===owner&&u.type==='rifle'&&Math.hypot(u.x-site.x,u.y-site.y)<5))
+})
+
+test('LAN wall orders preserve single mode, validate the quote and settle each extra section once',async t=>{
+  const {host,ally,advance}=await room(t),g=host.game
+  const me=host.info.owner,p=()=>host.game.players[me],hq=own(host,'hq')
+  assert.equal(await host.send({kind:'stop',ids:[own(host,'harvester').id]}),true)
+  let start
+  for(let y=Math.floor(hq.y)-7;y<hq.y+7&&!start;y++)for(let x=Math.floor(hq.x)-7;x<hq.x+7;x++){
+    if([0,1,2,3,4,5,6].every(i=>canPlace(g,me,'wall',x+i+.5,y+.5))){start={x:x+.5,y:y+.5};break}
+  }
+  assert.ok(start)
+  const initial=p().money
+  const place=(i,params)=>host.send({kind:'place',queue:'defense',x:start.x+i,y:start.y,...params})
+  for(const offset of [0,6,3]){
+    assert.equal(await host.send({kind:'build',type:'wall'}),true)
+    await advance(1.2)
+    if(offset===3){
+      assert.equal(await place(3,{single:'yes'}),false)
+      assert.equal(await place(3,{wallLinks:'0000'}),false)
+      assert.equal(await place(3,{wallLinks:'2200'}),true)
+    }else assert.equal(await place(offset,{single:true,wallLinks:'0000'}),true)
+    await advance(.2)
+  }
+  assert.equal(p().money,initial-385)
+  for(const client of [host,ally])assert.equal(client.game.entities.filter(e=>e.owner===me&&e.type==='wall').length,7)
+})
+
+test('LAN burst purchases report exact shortfalls for the refused items without charging twice',async t=>{
+  const {host,advance}=await room(t)
+  const owner=host.info.owner
+  assert.equal(await host.send({kind:'stop',ids:[own(host,'harvester').id]}),true)
+  assert.equal(await host.send({kind:'build',type:'barracks'}),true)
+  await advance(8)
+  assert.equal(await host.send({kind:'place',...barracksSite(host)}),true)
+  await advance(.2)
+  const {money}=host.game.players[owner],orders=[],errors=[]
+  host.onError=(err,cmd)=>errors.push([cmd.type,err])
+  let left=money
+  for(const [type,kind] of [['refinery','build'],['rifle','train']]){
+    const {cost}=defFor(host.game,owner,type)
+    while(left>=cost){orders.push({kind,type});left-=cost}
+  }
+  const extra=[{kind:'train',type:'rifle'},{kind:'build',type:'refinery'}]
+  const replies=await Promise.all([...orders,...extra].map(order=>host.send(order)))
+  assert.deepEqual(replies,[...orders.map(()=>true),false,false])
+  assert.deepEqual(errors,extra.map(({type})=>{
+    const d=defFor(host.game,owner,type)
+    return [type,'资金不足 · '+d.name+'还差 $'+(d.cost-left)]
+  }))
+  await advance(.2)
+  assert.equal(host.game.players[owner].money,left)
+})

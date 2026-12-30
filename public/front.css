@@ -131,3 +131,11 @@ body::before{content:"";position:fixed;background:#0c171b;inset:0 0 auto;height:
  #match #queues .line.ready [data-act=queue]{padding:0;gap:0;line-height:1}
  #match #queues .line.ready [data-act=queue] span{font-size:10px;line-height:1.1}
 }
+
+#dialog .match-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:5px;width:100%;min-width:0}
+#dialog .match-options label{display:flex;align-items:center;gap:.55em;min-height:26px;cursor:pointer;white-space:nowrap}
+#dialog .match-options label:has(:disabled){color:#abc1c4;cursor:default}
+#dialog .match-options select{width:100%;min-width:0;padding-inline:5px;font-size:clamp(11px,1.2vw,14px)}
+#dialog[data-screen=story] .sortie>div{width:38%;min-width:0}
+#dialog[data-screen=story] .sortie .hot{width:26%}
+@media(max-width:700px){#dialog[data-screen=story] .sortie{gap:4px}#dialog[data-screen=story] .sortie>div{gap:2px;width:34%}#dialog[data-screen=story] .sortie button{padding-inline:.2em}#dialog[data-screen=story] .sortie .campaign-rule{gap:.25em}}

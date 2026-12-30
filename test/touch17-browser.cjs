@@ -43,7 +43,7 @@ async function check(browser,url,width,height,sea=false){
   try{
     await p.goto(url)
     await act('solo');await act('seed',sea?'5':'11');await act('faction','soviet')
-    await act('country','ussr');await act('deploy')
+    await act('country','ussr');await p.locator('#soloRelay').check();await act('deploy')
     await p.waitForFunction(()=>window.battleView()?.g.time>.25)
     // Freeze simulation time to separate an input from AI reactions and
     // from moving targets. Rendering and browser event delivery stay live.

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createGame, canProduce, canSupport, command, step, queueFor, defFor,
-  sightFor, visible, productionRate, canPlace
+  sightFor, visible, inSensorRange, productionRate, canPlace
 } from '../public/sim.js'
 
 const issue=(g,c)=>assert.equal(command(g,0,c),true,JSON.stringify(c))
@@ -125,7 +125,7 @@ test('production queues have independent limits and reserve population together 
   assert.notEqual(command(g,0,{kind:'cancel',queue:'vehicle',index:0}),true)
 })
 
-test('overloaded grid scales production, disables radar sight and preserves emergency generator speed',()=>{
+test('overload shortens radar range, keeps explored ground visible and scales production except generators',()=>{
   const g=industry(),p=g.players[0]
   const radar=build(g,'radar',21,55)
   assert.equal(sightFor(g,radar),21)
@@ -137,7 +137,8 @@ test('overloaded grid scales production, disables radar sight and preserves emer
   assert.ok(slowdown>.34 && slowdown<1)
   assert.equal(turret.offline,true)
   assert.equal(sightFor(g,radar),5)
-  assert.equal(visible(g,0,39,55),false)
+  assert.equal(visible(g,0,39,55),true) // Already surveyed while the radar was powered.
+  assert.equal(inSensorRange(g,0,39,55),false)
   sell(g,...own(g,'power'))
   assert.equal(productionRate(g,0,'tank'),.34)
   assert.equal(productionRate(g,0,'power'),1)

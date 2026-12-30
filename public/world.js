@@ -7,8 +7,8 @@ import {storm} from './lightning.js'
 import {touchdown} from './airlift.js'
 import {impact,nuclear,fallingShell,armNuclear,releaseNuclear} from './detonations.js'
 import {teamColors,flagColors,slotName} from './livery.js'
-import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,spottedBy,occupiedSeats,landingPoint,visible,canPlace,sealsRefinery,BEACON_RADIUS,activeDropZones,DROP_ZONE_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
-import {drawEntity,drawBeacon,muzzle,prepareModels} from './sprites.js'
+import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,occupiedSeats,landingPoint,visible,canPlace,relocationSite,sealsRefinery,BEACON_RADIUS,activeDropZones,DROP_ZONE_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
+import {drawEntity,entityShadow,drawBeacon,muzzle,prepareModels} from './sprites.js'
 import {Terrain} from './terrain.js'
 import {facing} from './map.js'
 import {bridgeSpans, terrainTarget} from './demolition.js'
@@ -634,7 +634,10 @@ export class World {
   // Simulation snapshots arrive at 20Hz offline and 10Hz over LAN. Render
   // between consecutive authoritative positions using a separate frame clock.
   update(b,delta){
-    const g=b.g,newTick=this.tick!==g.time
+    const g=b.g
+    this.fog.update(g)
+    const newTick=this.contactRevision!==this.fog.revision
+    this.contactRevision=this.fog.revision
     this.game=g
     this.terrain.sync(g)
     if(newTick){
@@ -644,7 +647,7 @@ export class World {
       this.span=clamp(g.time-(this.tick??g.time),.05,.17)
       this.tick=g.time
       this.elapsed=0
-      this.alive=b.send?g.entities:g.entities.filter(e=>e.hp>0&&spottedBy(g,this.owner,e))
+      this.alive=this.fog.contacts
       const present=new Set()
       for(const e of this.alive){
         if(building(e))continue
@@ -790,11 +793,40 @@ export class World {
     }
     c.restore()
   }
-  placement(g,type,point){
+  // Only bridge adjacent sections already in the visible draw list. No
+  // stale connection or hidden neighbour is retained when a wall falls.
+  wallSeams(e,seen){
+    const c=this.c,p=project(e),i=e.y*this.size+e.x
+    seen.set(i,e.owner)
+    for(const dir of [-1,1]){
+      if((dir<0?e.x:e.y)<1||seen.get(i-(dir<0?1:this.size))!==e.owner)continue
+      const x=p.x+dir*20,y=p.y-43
+      line(c,x-dir*11,y+6,x+dir*11,y-5,'#161a1d',11)
+      line(c,x-dir*10,y+4,x+dir*10,y-6,'#a29e88',8)
+      line(c,x-dir*10,y+4,x+dir*10,y-6,'#474b48',5)
+      line(c,x-dir*9,y+3,x+dir*9,y-6,this.teams[e.owner],2.5)
+    }
+  }
+  placement(g,type,point,movingHQ=null,walls=null){
     const c=this.c,s=DEFS[type].size
     const {x,y}=project(point)
-    const valid=canPlace(g,this.owner,type,point.x,point.y)
-    const blocked=valid&&sealsRefinery(g,this.owner,type,point.x,point.y)
+    const valid=movingHQ?relocationSite(g,movingHQ,point.x,point.y):canPlace(g,this.owner,type,point.x,point.y)
+    const blocked=valid&&sealsRefinery(g,this.owner,type,point.x,point.y,walls?.extra)
+    if(walls?.cost){
+      c.save()
+      for(const cell of walls.extra){
+        const a=project(cell)
+        diamond(c,a.x,a.y,1)
+        c.fillStyle=walls.short?'#fa6b4990':blocked?'#ffaf358f':'#70ffe880'
+        c.strokeStyle=walls.short?'#ffa589':blocked?'#ffcb77':'#bdfff9'
+        c.lineWidth=1.5/this.zoom;c.fill();c.stroke()
+        c.save();c.translate(a.x,a.y);c.globalAlpha=.52
+        drawEntity(c,{type},g.time,this.teams[this.owner],true,g.factions[this.owner])
+        c.restore()
+      }
+      c.restore()
+      label(c,x,y-40-14/this.zoom,this.zoom,walls.short?'还差 $'+Math.ceil(walls.cost-walls.money):'补 '+walls.extra.length+' 段 · $'+walls.cost,walls.short?'#ff9976':'#afffeb')
+    }
     c.save()
     const def=defFor(g,this.owner,type)
     if(def.range)this.ring(point,def.range)
@@ -810,7 +842,26 @@ export class World {
     c.globalAlpha=.63
     drawEntity(c,{type},g.time,this.teams[this.owner],false,g.factions[this.owner])
     c.restore()
-    if(blocked)label(c,x,y+20*s+17/this.zoom,this.zoom,'将封住矿厂入口','#ffcb77')
+    if(movingHQ){
+      const origin=project(movingHQ),color=valid?'#9fffd5':'#ff977a'
+      c.save();c.setLineDash([8/this.zoom,6/this.zoom]);line(c,origin.x,origin.y,x,y,color,2/this.zoom);c.restore()
+      const v=this.view,z=this.zoom
+      label(c,clamp(x,v.left+62/z,v.right-62/z),clamp(y-119-16/z,v.top+55/z,v.bottom-55/z),
+        z,valid?'松开后自动迁移':'需要 4×4 陆地',color,true)
+    }else if(blocked)label(c,x,y+20*s+17/this.zoom,this.zoom,'将封住矿厂入口','#ffcb77')
+  }
+  productionPennant(e){
+    const {x,y}=project(e),z=this.zoom,c=this.c
+    // Keep the pennant just outside the health bar and its repair marker.
+    c.save()
+    c.translate(x-Math.max(11.5/z,DEFS[e.type].size*17)-14/z,y-modelTop(e)-6/z)
+    c.scale(1/z,1/z)
+    c.beginPath();c.moveTo(-6,7);c.lineTo(-6,-10);c.lineTo(8,-10)
+    c.lineTo(4,-5);c.lineTo(8,0);c.lineTo(-4,0);c.lineTo(-4,7);c.closePath()
+    c.lineWidth=3;c.strokeStyle='#141916';c.stroke()
+    c.fillStyle='#ffd67a';c.fill()
+    c.fillStyle='#573805';c.fillRect(-3,-7,6,2)
+    c.restore()
   }
   health(e,b){
     const {x,y}=project(e),z=this.zoom,c=this.c,def=defFor(b.g,e.owner,e.type)
@@ -824,7 +875,8 @@ export class World {
     c.fillStyle='#ffffff55';c.fillRect(x-w/2,top,w*r,1/z)
     if(building(e)&&(b.hover===e.id||b.selected.has(e.id))){
       const role={hq:'建造',power:'供电',refinery:'收矿',barracks:'步兵',factory:'战车',radar:'侦察',airfield:'航空',depot:'维修',lab:'科技',shipyard:'海军',superweapon:'超武'}[e.type]
-      const name=def.name+(role&&!def.name.includes(role)?'  /  '+role:'')
+      const main=e.owner===this.owner&&b.exits?.get(e.type)===e.id
+      const name=def.name+(main?'  /  主力出兵':role&&!def.name.includes(role)?'  /  '+role:'')
       c.save();c.translate(x,top);c.scale(1/z,1/z)
       c.font='bold 12px system-ui';c.textAlign='center';c.textBaseline='middle'
       const width=c.measureText(name).width+14
@@ -847,7 +899,7 @@ export class World {
       }
     }
   }
-  drawModel(e,b,low,forceHover){
+  drawModel(e,b,low,forceHover,frames){
     const c=this.c,z=this.zoom,t=this.time
     const {x,y}=project(e),d=defFor(b.g,e.owner,e.type),sel=b.selected.has(e.id)
     c.save()
@@ -895,7 +947,7 @@ export class World {
     if(e.type==='submarine')model={...model,dived:!(e.revealedUntil>t)}
     if(e.type==='transport')model={...model,ashore:!['water','bridge'].includes(this.terrain.map[Math.floor(e.x)+Math.floor(e.y)*this.size])}
     if(d.flying)thrust(c,e,t,b.g.factions[e.owner]==='soviet',low,b.reduced)
-    drawEntity(c,model,t,this.teams[e.owner],low,b.g.factions[e.owner],this.sky)
+    drawEntity(c,model,t,this.teams[e.owner],low,b.g.factions[e.owner],this.sky,frames)
     if(!low&&!b.reduced&&(e.repairing||e.servicedUntil>t)){
       const f=(t*2.34+e.id*.43)%1
       const u=d.size*16*Math.sin(e.id+t*1.87),v=-d.size*12+7*Math.cos(t*3.47)
@@ -1013,7 +1065,6 @@ export class World {
     }
     const sky=skyAt(g.seed,t,settings.weather,b.reduced,z)
     this.sky=sky
-    this.fog.update(g)
     this.terrain.draw(c,v,t,this.fog.ores??g.ores,this.alive,low,sky)
     this.imprints.draw(c,t,this.terrain,show,sky,low)
     windSound(sky)
@@ -1078,9 +1129,21 @@ export class World {
     }
     list.sort((a,b)=>(DEFS[a.type].flying?1e3:0)-(DEFS[b.type].flying?1e3:0)+a.x+a.y-b.x-b.y)
     this.drawn=list
-    if(g.beacon&&show(project(g.beacon),258))beacon(c,g.beacon,z,t,low,list,this.flags)
+    const shadows=[]
+    for(const e of list){
+      const p=project(e),ship=DEFS[e.type].naval
+      if(ship){c.save();this.terrain.clipUnderBridges?.(c,v)}
+      shadows.push(entityShadow(c,e,t,this.teams[e.owner],g.factions[e.owner],sky,p.x,p.y))
+      if(ship)c.restore()
+    }
+    if(g.beacon&&!g.beacon.disabled&&show(project(g.beacon),258))beacon(c,g.beacon,z,t,low,list,this.flags)
     const forceHover=b.forceHover
-    for(const e of list)this.drawModel(e,b,low,forceHover)
+    let walls
+    for(let i=0;i<list.length;i++){
+      const e=list[i]
+      this.drawModel(e,b,low,forceHover,shadows[i])
+      if(e.type==='wall')this.wallSeams(e,walls??=new Map())
+    }
     // Casualties no longer take orders, but their last pose remains visible
     // during shell travel. They never enter the live hit-test list.
     for(const e of fx)if(e.time>t&&(e.kind==='explosion'||e.kind==='intercept')){
@@ -1120,6 +1183,7 @@ export class World {
       }
     }
     for(const e of list){
+      if(e.owner===this.owner&&b.exits?.get(e.type)===e.id)this.productionPennant(e)
       if(b.selected.has(e.id)||b.hover===e.id||settings.bars||e.hp<maxHp(g,e)||e.repairing||e.servicedUntil>t||e.rank>0)this.health(e,b)
     }
     this.marks=this.marks.filter(m=>t-m.t<.65)
@@ -1158,7 +1222,8 @@ export class World {
       }
       label(c,p.x,p.y-dy-21/z,z,goal.label,goal.threat?'#ff896b':'#ffe078')
     }
-    if(b.place&&b.ghost)this.placement(g,b.place,b.ghost)
+    if(b.drag?.relocating&&b.drag.site)this.placement(g,'hq',b.drag.site,b.drag.relocating)
+    else if(b.place&&b.ghost)this.placement(g,b.place,b.ghost,null,b.place==='wall'?b.wallQuote:null)
     if(b.mode==='unload'&&(b.aim||b.pointer)){
       const point=b.aim||this.from(b.pointer),land=landingPoint(g,point.x,point.y),p=project(land||point)
       strikeRing(c,p,1.9,z,land?'#7affcd':'#ff725c',false)

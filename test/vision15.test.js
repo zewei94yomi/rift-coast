@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createGame,spawn,step,command,visible,sightFor,spottedBy,BEACON_SIGHT} from '../public/sim.js'
+import {createGame,spawn,step,command,inSensorRange,sightFor,spottedBy,BEACON_SIGHT} from '../public/sim.js'
 import {Survey,observedEvent} from '../public/vision.js'
 
 function setup(){
-  const g=createGame({seed:1,ai:false,mode:'coop'})
+  const g=createGame({seed:1,ai:false,mode:'coop',relay:true})
   g.beacon.owner=-1
   g.entities=[]
   return g
@@ -27,25 +27,28 @@ test('Exploration never grows at rest and agrees with real sight at every sample
   assert.deepEqual(s.known,initial)
   for(let x=.5;x<s.width;x++)for(let y=.5;y<s.width;y++){
     const a=x/6,b=y/6
-    assert.equal(knownAt(s,a,b),visible(g,0,a,b))
+    assert.equal(knownAt(s,a,b),inSensorRange(g,0,a,b))
   }
   assert.equal(knownAt(s,g.beacon.x-BEACON_SIGHT+.35,g.beacon.y),true)
   assert.equal(knownAt(s,g.beacon.x-BEACON_SIGHT-.35,g.beacon.y),false)
 })
-test('A restored exploration chart reveals no live enemy contacts, even with allied radar',()=>{
+test('A restored chart exposes new enemies and structures to allies without radar',()=>{
   const g=setup(),survey=new Survey(g.size)
   const scout=spawn(g,2,'scout',15,53)
   const enemy=spawn(g,1,'tank',16,53)
   assert.ok(spottedBy(g,0,enemy))
   survey.reveal(g,0)
   scout.x=50
-  spawn(g,2,'radar',55,55)
   survey.reveal(g,0)
   const restored=new Survey(g.size)
   restored.restore(Buffer.from(survey.known.buffer).toString('base64'))
   assert.deepEqual(restored.known,survey.known)
   assert.ok(knownAt(restored,enemy.x,enemy.y))
-  assert.equal(spottedBy(g,0,enemy),false)
+  const view={...g,chart:restored}
+  assert.equal(spottedBy(view,0,enemy),true)
+  assert.equal(spottedBy(view,2,spawn(g,1,'barracks',17,53)),true)
+  assert.equal(spottedBy(view,0,spawn(g,1,'tank',18,53)),true)
+  assert.equal(spottedBy(view,0,spawn(g,1,'tank',30,5)),false)
   assert.equal(knownAt(restored,30,5),false)
 })
 test('Hidden batteries report only the visible point of impact and never a firing origin',()=>{
@@ -70,7 +73,7 @@ test('Splash damage, launch and rank events cannot disclose a submerged boat; fi
   step(g,.05)
   const loss=g.events.find(e=>e.kind==='loss'&&e.source===sub.id)
   assert.ok(loss?.value>0)
-  assert.ok(visible(g,1,sub.x,sub.y))
+  assert.ok(inSensorRange(g,1,sub.x,sub.y))
   assert.ok(!spottedBy(g,1,sub))
   const ready={kind:'ready',type:sub.type,owner:0,x:sub.x,y:sub.y}
   const promotion={...ready,kind:'veteran',source:sub.id}

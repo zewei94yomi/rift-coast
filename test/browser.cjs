@@ -98,6 +98,7 @@ async function verify(browser, base, touch, width, height, seed) {
   await press('seed',seed)
   await press('level','easy')
   if(touch)await press('rules','control')
+  else await page.locator('#soloRelay').check()
   await press('deploy')
   // The terrain loading indicator precedes the match HUD.
   await page.waitForSelector('#match #catalog button:visible')
@@ -200,6 +201,8 @@ async function run(){
     await host.page.waitForSelector('[data-act=start]:enabled')
     await guest.page.locator('[data-slot=faction][data-seat="1"]').selectOption('allies')
     await host.page.waitForFunction(()=>document.querySelector('[data-slot=faction][data-seat="1"]').value==='allies')
+    await host.page.locator('#roomRelay').selectOption('on')
+    await guest.page.waitForFunction(()=>document.querySelector('#roomRelay')?.value==='on')
     await host.press('start')
     for(const {page,press} of [host,guest]){
       await page.waitForSelector('#catalog button')

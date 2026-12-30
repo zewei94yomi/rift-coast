@@ -71,7 +71,7 @@ test('19 wall sections isolate the gold field. A miner reroutes or waits for a g
       if((y>46&&y<50&&x>3&&x<9)||(y===49&&x===9))continue
       issue(g,u,'build',{type:'wall'})
       tick(g,22)
-      issue(g,u,'place',{queue:'defense',x:x+.5,y:y+.5+off})
+      issue(g,u,'place',{queue:'defense',single:true,x:x+.5,y:y+.5+off})
     }
     const goal={x:7.5,y:49.5+off}
     const isolated=resumeSimulation(structuredClone(saveSimulation(g)))

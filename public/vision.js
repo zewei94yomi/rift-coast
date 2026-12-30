@@ -1,7 +1,8 @@
-import {allied,side,BEACON_SIGHT,sightFor,visible,spottedBy,radarOnline} from './sim.js'
+import {Grid} from './exploration.js'
+import {allied,side,BEACON_SIGHT,sightFor,visible,spottedBy,radarOnline,explorationFor} from './sim.js'
 
-// Ore locations are public. Only a live sensor can refresh a deposit.
-// Radar lights the terrain but never reveals an unseen enemy's mining.
+// Deposits in surveyed territory stay live, even with no powered radar.
+// An unknown field still shows only its initial public location and estimate.
 export function oreReport(previous,ores,inSight){
   if(!previous||previous.length!==ores.length)
     previous=ores.map(o=>({...o,amount:1800}))
@@ -12,60 +13,57 @@ export function oreReport(previous,ores,inSight){
   return previous
 }
 
-// One bit per sample. A 168×168 campaign uses 126 KiB of exploration
-// history. The server sends only the team's terrain memory on reconnection.
-const scale=6
-export class Survey {
-  constructor(size){
-    this.width=size*scale
-    this.stride=Math.ceil(this.width/32)
-    this.known=new Uint32Array(this.width*this.stride)
-  }
+export class Survey extends Grid {
   reveal(game,player,bits=this.known){
     for(const e of game.entities){
       if(e.hp>0&&allied(e.owner,player,game))this.circle(e,sightFor(game,e),bits)
     }
-    if(game.beacon?.owner===side(player,game))this.circle(game.beacon,BEACON_SIGHT,bits)
-  }
-  circle({x,y},radius,bits){
-    // Fill sample centres inside the simulation circle. Repeated coverage
-    // of a stationary unit or overlapping armies must never grow its radius.
-    const u=x*scale-.5,v=y*scale-.5,r=radius*scale,edge=this.width-1
-    const end=Math.min(edge,Math.floor(v+r))
-    for(let row=Math.max(0,Math.ceil(v-r));row<=end;row++){
-      const d=Math.sqrt(Math.max(0,r*r-(row-v)**2))
-      const a=Math.max(0,Math.ceil(u-d)),b=Math.min(edge,Math.floor(u+d))
-      if(b<a)continue
-      const start=row*this.stride+(a>>5),finish=row*this.stride+(b>>5)
-      const left=-1<<(a&31),right=0xffffffff>>>(31-(b&31))
-      if(start===finish)bits[start]|=left&right
-      else{
-        bits[start]|=left
-        bits[finish]|=right
-        if(start+1<finish)bits.fill(0xffffffff,start+1,finish)
-      }
-    }
-  }
-  restore(encoded){
-    if(!encoded||encoded.length!==Math.ceil(this.known.byteLength/3)*4)return
-    const bytes=atob(encoded)
-    if(bytes.length!==this.known.byteLength)return
-    const target=new Uint8Array(this.known.buffer)
-    for(let i=0;i<target.length;i++)target[i]|=bytes.charCodeAt(i)
+    if(!game.beacon?.disabled&&game.beacon?.owner===side(player,game))this.circle(game.beacon,BEACON_SIGHT,bits)
   }
 }
 
-const unknown=227,remembered=124
+const scale=6,unknown=227
+// Feather only the final paint, never the survey or a contact. Recompute a
+// 8 x 8 patch only if the seven-tap kernel touches a changed sample. Source
+// edges are clamped, so the rim never swallows sight or bleeds across rows.
+function soften(src,rgba,w,x0,y0,scratch){
+  const x1=Math.min(w,x0+8),y1=Math.min(w,y0+8)
+  for(let y=y0-3,j=0;y<y1+3;y++,j+=8){
+    const row=Math.min(w-1,Math.max(y,0))*w
+    if(x0>=3&&x1+3<=w){
+      for(let x=x0,i=row+x0;x<x1;x++,i++){
+        scratch[j+x-x0]=10*src[i]+8*(src[i-1]+src[i+1])+4*(src[i-2]+src[i+2])+src[i-3]+src[i+3]
+      }
+      continue
+    }
+    for(let x=x0,i=row+x0;x<x1;x++,i++){
+      const a=Math.min(x,3),b=Math.min(w-1-x,3)
+      scratch[j+x-x0]=10*src[i]+8*(src[i-Math.min(1,a)]+src[i+Math.min(1,b)])+
+        4*(src[i-Math.min(2,a)]+src[i+Math.min(2,b)])+src[i-a]+src[i+b]
+    }
+  }
+  for(let y=y0,j=24;y<y1;y++,j+=8){
+    for(let x=x0,i=j,k=4*(y*w+x0)+3;x<x1;x++,i++,k+=4){
+      rgba[k]=(10*scratch[i]+8*(scratch[i-8]+scratch[i+8])+
+        4*(scratch[i-16]+scratch[i+16])+scratch[i-24]+scratch[i+24])/1296
+    }
+  }
+}
+
 export class FogLayer extends Survey {
   constructor(game,player){
     super(game.size)
     this.player=player
-    this.live=new Uint32Array(this.known.length)
-    this.next=new Uint32Array(this.known.length)
+    this.revision=0
+    this.painted=new Uint32Array(this.known.length)
     this.canvas=document.createElement('canvas')
     this.canvas.width=this.canvas.height=this.width
     this.ctx=this.canvas.getContext('2d')
     this.mask=this.ctx.createImageData(this.width,this.width)
+    this.alpha=new Uint8Array(this.width*this.width).fill(unknown)
+    this.blocks=Math.ceil(this.width/8)
+    this.dirty=new Uint8Array(this.blocks*this.blocks)
+    this.scratch=new Uint16Array(14*8)
     const pixels=this.mask.data
     for(let i=0;i<pixels.length;i+=4){
       pixels[i]=9;pixels[i+1]=21;pixels[i+2]=33;pixels[i+3]=unknown
@@ -74,44 +72,78 @@ export class FogLayer extends Survey {
     if(game.exploration)this.update(game)
   }
   update(game){
-    if(game.exploration&&game.exploration!==this.restored){
+    const lit=radarOnline(game,this.player)
+    const relay=!game.beacon?.disabled&&game.beacon?.owner===side(this.player,game)
+    const chart=explorationFor(game,this.player)
+    const refresh=this.tick===undefined
+    const changes=refresh||chart!==this.chart||chart?.version!==this.chartVersion
+    if(!chart&&game.exploration&&game.exploration!==this.restored){
       this.restore(game.exploration)
-      this.lit=null
       this.restored=game.exploration
-    }else if(game.time===this.tick)return
+    }else if(!changes&&this.source===game&&game.time===this.tick&&game.entities===this.entities&&
+      this.count===game.entities.length&&this.event===game.events?.at(-1)?.id&&
+      this.lit===lit&&this.relay===relay)return
+    this.chart=chart
+    this.chartVersion=chart?.version
+    this.source=game
+    this.entities=game.entities
+    this.count=game.entities.length
+    this.event=game.events?.at(-1)?.id
     this.tick=game.time
-    const lit=radarOnline(game,this.player),refresh=lit!==this.lit
+    this.relay=relay
+    this.revision++
     this.lit=lit
-    const {next,live,known,stride,width,mask}=this
-    next.fill(0)
-    this.reveal(game,this.player,next)
-    let first=width,last=-1
-    for(let i=0;i<next.length;i++){
-      const surveyed=known[i],now=next[i]
-      known[i]|=now
-      // With power, only newly surveyed ground changes the mask.
-      let diff=refresh?known[i]:lit?(now&~surveyed):(live[i]^now)
+    // The simulation records every tick, including terrain crossed between
+    // display frames. Detached previews acquire their own persistent chart.
+    if(!chart)this.reveal(game,this.player)
+    if(game.oreReport){
+      // Server snapshots already contain this team's exact contacts.
+      this.contacts=game.entities
+      this.ores=game.ores
+    }else{
+      const friendly=game.entities.filter(e=>e.hp>0&&allied(e.owner,this.player,game))
+      const sensors={...game,chart:chart??this,entities:friendly}
+      this.contacts=game.entities.filter(e=>e.hp>0&&spottedBy(sensors,this.player,e))
+      if(game.ores)this.ores=oreReport(this.ores,game.ores,o=>visible(sensors,this.player,o.x,o.y))
+    }
+
+    // Contacts and mineral amounts can change without opening a single
+    // new tile. In that case the terrain bitmap needs no further work.
+    if(chart&&!changes)return
+    const {painted,known,stride,width,mask,alpha,dirty,blocks}=this
+    let first=width,last=-1,left=width,right=-1
+    for(let i=0;i<known.length;i++){
+      if(chart)known[i]|=chart.known[i]
+      let diff=known[i]&~painted[i]
       if(!diff)continue
-      const row=(i/stride)|0,start=row*width+(i-row*stride)*32
-      first=Math.min(row,first);last=Math.max(row,last)
+      painted[i]=known[i]
+      const row=(i/stride)|0,col=(i-row*stride)*32,start=row*width+col
+      const x0=Math.max(0,col+31-Math.clz32(diff&-diff)-3)>>3
+      const x1=Math.min(width-1,col+31-Math.clz32(diff)+3)>>3
+      const y0=Math.max(0,row-3)>>3,y1=Math.min(width-1,row+3)>>3
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)dirty[y*blocks+x]=1
+      first=Math.min(first,y0);last=Math.max(last,y1)
+      left=Math.min(left,x0);right=Math.max(right,x1)
       while(diff){
         const bit=31-Math.clz32(diff)
-        mask.data[(start+bit)*4+3]=lit||(now&(1<<bit))?0:remembered
+        alpha[start+bit]=0
         diff^=1<<bit
       }
     }
-    this.live=next;this.next=live
-    if(game.ores)this.ores=game.oreReport?game.ores:oreReport(this.ores,game.ores,o=>{
-      const x=Math.floor(o.x*scale),y=Math.floor(o.y*scale)
-      return next[y*stride+(x>>5)]&(1<<(x&31))
-    })
+    for(let y=first;y<=last;y++)for(let x=left;x<=right;x++){
+      const slot=y*blocks+x
+      if(!dirty[slot])continue
+      dirty[slot]=0
+      soften(alpha,mask.data,width,x*8,y*8,this.scratch)
+    }
     if(refresh)this.ctx.putImageData(mask,0,0)
-    else if(first<=last)this.ctx.putImageData(mask,0,0,0,first,width,last-first+1)
+    else if(first<=last)this.ctx.putImageData(mask,0,0,left*8,first*8,(right-left+1)*8,(last-first+1)*8)
   }
-  // Both maps project this exact square grid. Current sight, old terrain
-  // and unknown terrain are disjoint even on the frame radar power changes.
+  // Both maps use the same persistent boundary. A lost radar stops
+  // exploration beyond the boundary but cannot darken surveyed ground.
   paint(ctx,x,y,sx,sy){
     ctx.save()
+    ctx.imageSmoothingEnabled=true
     ctx.transform(sx/scale,sy/scale,-sx/scale,sy/scale,x,y)
     ctx.drawImage(this.canvas,0,0)
     ctx.restore()

@@ -1651,6 +1651,11 @@ export class Terrain {
       ctx.strokeStyle='#1e383d'
       ctx.lineWidth=1.25
       ctx.stroke()
+      // Static props can overhang the outermost row of cells. The fog only
+      // covers the map diamond, so outside this clip they would glow in shroud.
+      ctx.beginPath()
+      ctx.moveTo(0,0);ctx.lineTo(span,span/2);ctx.lineTo(0,span)
+      ctx.lineTo(-span,span/2);ctx.closePath();ctx.clip()
     }
     ctx.imageSmoothingEnabled=true
     ctx.imageSmoothingQuality='low'

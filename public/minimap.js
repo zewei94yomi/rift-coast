@@ -306,7 +306,7 @@ function tower(c,g,teams,b={x:g.size/2,y:g.size/2}) {
 // Orientation, team or faction changes reuse the last terrain. Drop the
 // old backing store when another battlefield is selected on WebKit.
 let lastPreview
-export function preview(canvas, seed = 1, mode='pvp', faction='allies', assignment=null) {
+export function preview(canvas, seed = 1, mode='pvp', faction='allies', assignment=null, relay=false) {
   const size=sizeFor(seed), bases=basesFor(size)
   const frame = prepare(canvas, size, true)
   if (!frame) return
@@ -320,7 +320,7 @@ export function preview(canvas, seed = 1, mode='pvp', faction='allies', assignme
   c.drawImage(background,0,0,g.width,g.height)
   background.width=1
   minerals(c, g, createOreFields(seed), createOrePillars(seed))
-  tower(c,g,teams)
+  if(relay)tower(c,g,teams)
   const radius = clamp(g.height * (mode==='coop'?.043:.051), 5, 12)
   if(mode==='coop'&&size<120)bases[2]=[26,size-13]
   if(assignment){
@@ -424,8 +424,9 @@ export class Minimap {
     c.fillStyle = sweep
     c.fillRect(0, scan - 16, w, 16)
     minerals(c, g, fog?.ores??game.ores, this.pillars)
-    for (const e of game.entities) {
-      if (e.hp <= 0 || !spottedBy(game,player,e)) continue
+    const contacts=fog?.player===player?fog.contacts:null
+    for (const e of contacts??game.entities) {
+      if(e.hp<=0||!contacts&&!spottedBy(game,player,e))continue
       const [x, y] = g.point(e.x, e.y)
       const def = DEFS[e.type]
       if(e.owner===player && selected?.has(e.id)) {
@@ -519,7 +520,7 @@ export class Minimap {
       c.fillStyle='#fffbe2'
       c.fillRect(x+u*scale-1,y+v*scale-1,2,2)
     }
-    tower(c,g,flagColors(game),game.beacon)
+    if(game.beacon&&!game.beacon.disabled)tower(c,g,flagColors(game),game.beacon)
     if(game.landVersion)for(const {key,cx,cy} of bridgeSpans(game.seed)){
       if(game.landmarks?.[key]!==0)continue
       const [x,y]=g.point(cx,cy),r=clamp(sx*1.45,3,6)

@@ -4342,8 +4342,10 @@ function render(g,frame,type,t,color,icon,lean=false,faction=defaultFaction(colo
   if(frame.fx.length)effects(g,frame,color,t,icon,lean)
 }
 
-export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky) {
-  const {type,angle=0,turretAngle=angle,id=0,moving,cargo,recoil=0}=e
+// A sun shadow belongs on the ground, not on the hull or roof drawn just
+// before it. Share the exact bearing and animation frame between both passes.
+export function entityShadow(ctx,e,t,color,faction,sky,x=0,y=0) {
+  const {type,angle=0,turretAngle=angle,id=0,moving,cargo}=e
   faction??=defaultFaction(color)
   if(!Object.hasOwn(models,type))return
   const time=t+id*.319
@@ -4351,21 +4353,33 @@ export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky
   if(type==='harvester'&&cargo>15)pose=e.gems>cargo*.25?2:1
   if(type==='transport'&&e.cargoIds?.length)pose=e.cargoTypes?.every(t=>infantryTypes.has(t))?2:1
   const soldier=infantryTypes.has(type)
-  const flying=type==='heli'||type==='fighter'||type==='falcon', submerged=type==='submarine'&&e.dived
-  const vessel=ships.includes(type)||fleet.has(type)&&!e.ashore||type==='mcv'&&e.afloat
+  const flying=type==='heli'||type==='fighter'||type==='falcon'
   if(soldier&&moving)pose=Math.floor(time*8)%2 ? 1 : -1
   const face=(soldier||flying)&&!moving||fixedSeat(type) ? turretAngle : angle
   const s=sprite(type,color,face,pose,faction)
   const gun=mounts[type]&&sprite(mounts[type],color,turretAngle,0,faction)
   ctx.save()
-  if(submerged)ctx.globalAlpha*=.45
-  ctx.transform(1,.5,-1,.5,0,0)
+  if(type==='submarine'&&(e.dived??!(e.revealedUntil>t)))ctx.globalAlpha*=.45
+  if(sky)ctx.globalAlpha*=(1-.52*(sky.night||0))*(1-.2*(sky.wet||0))
+  ctx.transform(1,.5,-1,.5,x,y)
   frameShadow(ctx,s)
   if(gun||type==='radar'){
     ctx.globalAlpha*=.84
     frameShadow(ctx,gun||antennaFrame(faction,e.offline?0:time*.72))
   }
   ctx.restore()
+  return {s,gun,face}
+}
+
+export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky,frames) {
+  const {type,angle=0,turretAngle=angle,id=0,moving,recoil=0}=e
+  faction??=defaultFaction(color)
+  const pose=frames??entityShadow(ctx,e,t,color,faction,sky)
+  if(!pose)return
+  const {s,gun,face}=pose,time=t+id*.319
+  const soldier=infantryTypes.has(type)
+  const flying=type==='heli'||type==='fighter'||type==='falcon', submerged=type==='submarine'&&e.dived
+  const vessel=ships.includes(type)||fleet.has(type)&&!e.ashore||type==='mcv'&&e.afloat
   if(vessel&&moving&&!lowDetail){
     ctx.save()
     ctx.transform(1,.5,-1,.5,0,0)

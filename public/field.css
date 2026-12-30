@@ -308,3 +308,22 @@
  #match #field:has(#detachments:not([hidden])) #radio :is(.portrait,strong,.wave){display:none}
  #match #field:has(#detachments:not([hidden])) #toast{padding:4px 6px;font-size:11px}
 }
+
+/* A gold pennant on the preferred exit matches the persistent map marker. */
+#match #orders [data-act=primary] svg{color:#f7c86e;fill:#bf933133}
+#match #orders [data-act=primary][aria-pressed=true]{
+ color:#ffdf96;box-shadow:inset 0 -2px #f3c05d;background:linear-gradient(#5b4c33,#282622)
+}
+#match #orders [data-act=sell] svg{color:#ff9d83}
+#match #dock .credits.no-credit,#match .reserve.no-credit{
+ border-color:#ff8f69;background:#462521;box-shadow:inset 0 -2px #ed784e
+}
+#match #dock .credits.no-credit b,#match .reserve.no-credit b{color:#ff956c}
+#match #catalog button.no-credit{border-color:#fb8155;box-shadow:inset 0 0 0 2px #d15330}
+#match #catalog button.no-credit .item-name{background:linear-gradient(transparent,#54221ef5 20%,#301413)}
+#match #catalog button.no-credit .item-name small{color:#ffbc8e}
+#match #catalog button.no-credit::after{
+ content:'资金不足';position:absolute;left:50%;top:36%;transform:translate(-50%,-50%);
+ pointer-events:none;padding:2px 3px;background:#371b16f2;border-bottom:1px solid #f08958;
+ font:700 clamp(10px,1.6vh,13px)/1.18 system-ui;color:#ffbc90;white-space:nowrap;z-index:2
+}

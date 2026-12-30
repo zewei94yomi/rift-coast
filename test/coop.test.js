@@ -11,7 +11,7 @@ const at = (e,x,y) => Object.assign(e,{x,y})
 
 test('both co-op bases can mine, build and reach the centre on each map',()=>{
   for (const seed of [1,2,3]) {
-    const g=start({seed,factions:['soviet','allies','soviet']})
+    const g=start({seed,relay:true,factions:['soviet','allies','soviet']})
     const terrain=createMap(seed)
     for(const e of g.entities){
       const d=defFor(g,e.owner,e.type)
@@ -50,12 +50,12 @@ test('co-op shares vision and capture without doubling the team clock',()=>{
   for(const e of [a,b])assert.equal(command(g,e.owner,{kind:'stop',ids:[e.id]}),true)
   for(const p of g.players) p.money=0
   for(const e of g.entities.filter(e=>e.type==='harvester')) command(g,e.owner,{kind:'stop',ids:[e.id]})
-  run(g,10)
+  run(g,15)
   assert.equal(g.beacon.owner,0)
   assert.equal(g.beacon.contested,false)
-  assert.deepEqual(g.control.scores,[5,0])
-  assert.equal(g.players[0].money,60)
-  assert.equal(g.players[2].money,60)
+  assert.deepEqual(g.control.scores,[10,0])
+  assert.equal(g.players[0].money,20)
+  assert.equal(g.players[2].money,20)
   assert.equal(g.players[0].charge,g.players[2].charge)
   const c=get(g,1,'tank')
   at(c,36.5,35.5)

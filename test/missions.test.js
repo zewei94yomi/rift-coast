@@ -6,7 +6,7 @@ import {crossroads} from '../public/crossroads.js'
 import {requisitions,forwardTeams,fieldTeams,operationBrief,callReserves,selectRoute,createMission,missionPlans,updateMission} from '../public/missions.js'
 import {BATTLEFIELDS,campaignMap,createMap,sizeFor,createOreFields,blocksGround} from '../public/map.js'
 import {bridgeSpans,terrainTarget} from '../public/demolition.js'
-import {canProduce,command,DEFS,spawn,step,occupiedSeats} from '../public/sim.js'
+import {canProduce,command,DEFS,spawn,step,occupiedSeats,inSensorRange,visible,relocationSite} from '../public/sim.js'
 
 function advance(g,seconds){
   for(let n=0;n<Math.round(seconds*20)&&g.winner===null;n++){
@@ -27,7 +27,10 @@ function send(g,units,point,kind='attackMove'){
 }
 
 function orderBranch(g,m){
-  const op=m.operation,path=crossroads[m.id].paths[m.route],troops=army(g)
+  const op=m.operation,path=crossroads[m.id].paths[m.route]
+  // With the extra easy-mode platoon, leave the rescued soldiers on
+  // their route to the pier. Smaller columns need them in the fight.
+  const troops=army(g).filter(e=>m.difficulty!=='easy'||!m.returning?.includes(e.id))
   if(!troops.length)return
   if(path.kind==='twin'){
     for(let i=0;i<2;i++){
@@ -104,10 +107,12 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
       }
       if(m.lastWatch){
         if((fresh||g.time>=next)&&m.lastWatch.task){
-          operateWatch(g,command,DEFS)
+          operateWatch(g,command,DEFS,inSensorRange)
           // Shorter intervals let the vanguard react to flanking fire at the
           // exposed dual objectives, without granting extra units or funds.
-          next=g.time+(difficulty==='hard'&&['dunkirk','britain','alamein'].includes(id)?4:6)
+          const exposed=['alamein','berlin'].includes(id)||id==='dunkirk'&&route===1
+          const interval=exposed?3:['dunkirk','britain'].includes(id)?4:6
+          next=g.time+(difficulty==='hard'?interval:6)
         }
       }else if((fresh||g.time>=next)&&army(g).length){
         next=g.time+5
@@ -119,7 +124,10 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
         if((difficulty!=='easy'&&supplyPush)||(id==='kursk'&&difficulty==='hard')){
           const player=g.players[0]
           if(!m.supply.restricted&&!player.unitQueue.length&&id!=='moscow')command(g,0,{kind:'train',type:'rocket'})
-          if(player.charge>=60&&army(g).length<22&&id!=='berlin'&&id!=='moscow'&&!(id==='normandy'&&m.stage<3)){
+          // Reinforce the split infantry on Berlin's hard route instead
+          // of waiting until both approaches have fallen to spend charge.
+          const keepCharge=id==='moscow'||id==='berlin'&&difficulty!=='hard'||id==='normandy'&&m.stage<3
+          if(player.charge>=60&&army(g).length<22&&!keepCharge){
             const near=army(g).sort((a,b)=>Math.hypot(a.x-m.marker.x,a.y-m.marker.y)-Math.hypot(b.x-m.marker.x,b.y-m.marker.y))[0]
             command(g,0,{kind:'drop',x:near.x,y:near.y})
           }
@@ -158,6 +166,10 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
             if(rear.length&&radar[1])send(g,rear,radar[1])
             if(planes.length)send(g,planes,m.marker)
           }else send(g,[...army(g),...planes],m.marker)
+        }
+        else if(id==='sicily'&&difficulty==='hard'&&m.stage===4){
+          // Screen the north approach before the engineer truck arrives.
+          send(g,army(g),{x:m.north.x,y:m.north.y-5})
         }
         else if(id==='arnhem'&&m.stage===4){
           if(!m.usedAid)callReserves(g)
@@ -363,6 +375,37 @@ test('the observer warns before firing, loses sight of moving troops and spends 
     assert.equal(g.strikes.some(s=>s.owner===1&&s.kind==='barrage'),!dodge)
     assert.equal(g.players[1].charge>=80,dodge)
     assert.ok(scout.hp>0)
+  }
+})
+
+test('a recorded target stays visible after the last observer is lost, but the barrage is cancelled',()=>{
+  const g=createMission('berlin','normal')
+  advance(g,41)
+  const units=Array.from({length:9},(_,i)=>spawn(g,0,'tank',40+i%3,60+Math.floor(i/3)))
+  const scout=spawn(g,1,'scout',53,61)
+  assert.equal(command(g,0,{kind:'stop',ids:units.map(e=>e.id)}),true)
+  advance(g,2)
+  const point=g.mission.sight
+  assert.ok(point&&inSensorRange(g,1,point.x,point.y))
+  scout.hp=0
+  advance(g,9)
+  assert.equal(visible(g,1,point.x,point.y),true)
+  assert.equal(inSensorRange(g,1,point.x,point.y),false)
+  assert.ok(!g.mission.sight&&!g.strikes.some(s=>s.owner===1&&s.kind==='barrage'))
+  assert.ok(g.players[1].charge>=80)
+})
+
+test('only three operations require a relay and the original command post cannot relocate',()=>{
+  for(const id of Object.keys(missionPlans)){
+    const g=createMission(id)
+    assert.equal(g.beacon.disabled,!['alamein','berlin','normandy'].includes(id),id)
+    const hq=g.entities.find(e=>e.id===g.mission.hq)
+    const x=hq.x-8,y=hq.y-2
+    // This is legal terrain for an ordinary command centre.
+    assert.ok(relocationSite(g,{...hq,id:-1},x,y),id)
+    assert.equal(relocationSite(g,hq,x,y),false,id)
+    assert.notEqual(command(g,0,{kind:'relocate',ids:[hq.id],x,y}),true,id)
+    assert.equal(hq.type,'hq')
   }
 })
 

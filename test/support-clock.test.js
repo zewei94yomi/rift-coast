@@ -5,11 +5,11 @@ import {createGame,step,SUPPORT} from '../public/sim.js'
 
 test('Support countdown matches the game clock and contested bonuses switch off',()=>{
   for(const held of [true,false]){
-    const g=createGame({ai:false}),p=g.players[0]
+    const g=createGame({ai:false,relay:true}),p=g.players[0]
     p.charge=0
     g.beacon.owner=held?0:null
     const rate=supportRate(g.beacon,0)
-    const n=held?20:60
+    const n=held?50:60
     assert.equal(secondsTo(60,0,rate),n)
     for(let t=0;t<n*20;t++){
       assert.equal(secondsTo(60,p.charge,rate),Math.ceil(n-t/20))
@@ -17,9 +17,9 @@ test('Support countdown matches the game clock and contested bonuses switch off'
     }
     assert.equal(p.charge,60)
     assert.equal(secondsTo(60,p.charge,rate),0)
-    assert.equal(secondsTo(80,p.charge,rate),held?7:20)
+    assert.equal(secondsTo(80,p.charge,rate),held?17:20)
     assert.match(supportTip(SUPPORT.drop,p.charge,rate),/可以呼叫/)
-    assert.match(stationTip(g.beacon,0),/60 秒.*20 秒/)
+    assert.match(stationTip(g.beacon,0),/60 秒.*50 秒/)
   }
   for(const b of [{owner:0,contested:true},{owner:0,capturing:1},{owner:1}])assert.equal(supportRate(b,0),1)
 })

@@ -53,7 +53,9 @@ test('v16 saves keep original craft, protected facilities and accepted handovers
 
 for(const id of ['normandy','dnieper'])test(id+' grants a last loaded craft in exchange for the next dispatch, only once',()=>{
   const g=createMission(id,'hard'),m=g.mission,p=g.players[0]
-  const target=id==='dnieper'?{x:44,y:63}:{x:95,y:75}
+  // Keep both boats in the turret's firing lane. At (44, 63) the
+  // formation can shelter one craft, delaying the automatic relief boat.
+  const target=id==='dnieper'?{x:46,y:65}:{x:95,y:75}
   order(g,'train',{type:'transport'})
   order(g,'move',{ids:m.boats,...target})
   play(g,70)
@@ -62,6 +64,7 @@ for(const id of ['normandy','dnieper'])test(id+' grants a last loaded craft in e
     play(g,70)
   }
   assert.equal(p.money,20)
+  if(id==='dnieper')assert.equal(m.triggered.relief,true)
   assert.equal(own(g,'transport').length,0)
   assert.equal(canProduce(g,0,'transport'),'资金不足')
   assert.match(m.progress,/最后救援/)
@@ -134,7 +137,7 @@ test('sinking an initial transport after the second wire revokes the medal, incl
 
 test('station income runs out before the first dispatch even under unopposed occupation',()=>{
   for(const id of ['sicily','rhine','ladoga']){
-    const g=createMission(id,'hard'),p=g.players[0],s=g.mission.supply
+    const g=createMission(id,'hard',true,true),p=g.players[0],s=g.mission.supply
     order(g,'attackMove',{ids:ids(troops(g)),x:g.beacon.x,y:g.beacon.y})
     play(g,360)
     assert.equal(s.paid,0,id)
@@ -142,7 +145,7 @@ test('station income runs out before the first dispatch even under unopposed occ
     assert.equal(p.money,s.opening+s.relayCap,id)
     p.charge=0
     play(g,5)
-    assert.equal(p.charge,15)
+    assert.equal(p.charge,6)
     assert.equal(p.money,s.opening+s.relayCap)
   }
 })

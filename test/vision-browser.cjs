@@ -21,20 +21,23 @@ async function check(browser,url,width,height){
    const {Minimap}=await import('./minimap.js')
    const {FogLayer}=await import('./vision.js')
    const {createGame,spawn,visible,sightFor}=await import('./sim.js')
-   const g=createGame({seed:1,ai:false})
+   let g=createGame({seed:1,ai:false})
    g.entities=[];g.events=[];g.ores=[]
    const scout=spawn(g,0,'scout',13.5,51.5)
    const s=sightFor(g,scout)
    const enemy=spawn(g,1,'tank',scout.x+s/Math.SQRT2-.5,scout.y-s/Math.SQRT2+.5)
    const radar=spawn(g,0,'radar',60,60)
    radar.offline=true
+   g={...g} // Detached from the simulator. Advance sensors explicitly in this harness.
    const field=document.getElementById('field'),chart=document.getElementById('chart')
    const w=new World(field,g,0),m=new Minimap(chart,g.seed)
    const focus=project(scout)
    w.zoom=Math.min(field.clientWidth/1750,field.clientHeight/980)
    w.cam={x:focus.x+71,y:focus.y-34}
    const b={g,selected:new Set()}
+   const arriving={x:13.5,y:51.5}
    window.resume=()=>{
+     enemy.x=45;enemy.y=18
      // Restore a survey without the disconnected scout still at that spot.
      const bytes=new Uint8Array(w.fog.known.buffer)
      const exploration=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''))
@@ -59,6 +62,7 @@ async function check(browser,url,width,height){
      if(state==='left'){scout.x=50;scout.y=60}
      if(state==='radar')radar.offline=false
      if(state==='power')radar.offline=true
+     if(state==='arrival')Object.assign(enemy,arriving)
      const result=[]
      for(let i=0;i<(state==='edge'?65:1);i++){
        g.time+=.05
@@ -66,7 +70,7 @@ async function check(browser,url,width,height){
        w.paint(b,.016)
        const pixel=(x,y)=>w.fog.ctx.getImageData(Math.floor(x*6),Math.floor(y*6),1,1).data[3]
        const at=pixel(enemy.x,enemy.y),past=pixel(13.5,51.5)
-       result.push([visible(g,0,enemy.x,enemy.y),w.drawn.some(e=>e.id===enemy.id),!!w.pick(w.to(enemy),false),at,past])
+       result.push([visible({...g,chart:w.fog},0,enemy.x,enemy.y),w.drawn.some(e=>e.id===enemy.id),!!w.pick(w.to(enemy),false),at,past])
      }
      // No phantom red enemy marker on the map.
      const map=chart.getContext('2d').getImageData(0,0,chart.width,chart.height).data
@@ -75,21 +79,21 @@ async function check(browser,url,width,height){
      return {result,reds}
    }
  })
- for(const state of ['inside','edge','left','radar','power']){
+ for(const state of ['inside','edge','left','radar','power','arrival']){
    const {result,reds}=await p.evaluate(s=>window.observe(s),state)
-   const alpha=state==='inside'?0:state==='edge'?227:state==='radar'?0:124
+   const expected=state==='inside'||state==='arrival'
    for(const [seen,drawn,pick,at,past] of result){
-     assert.equal(seen,state==='inside')
+     assert.equal(seen,expected)
      assert.equal(drawn,seen)
      assert.equal(pick,seen)
-     assert.equal(at,state==='inside'?0:227)
-     assert.equal(past,state==='edge'?0:alpha)
+     assert.equal(at,expected?0:227)
+     assert.equal(past,0)
    }
-   if(state==='inside')assert.ok(reds)
+   if(expected)assert.ok(reds)
    else assert.equal(reds,0)
    await save(state)
  }
- assert.deepEqual(await p.evaluate(()=>window.resume()),[227,124,0,0,227])
+ assert.deepEqual(await p.evaluate(()=>window.resume()),[227,0,0,0,227])
  assert.deepEqual(errors,[])
  await p.close()
  console.log('PASS',width,height,'exact sight, persistent survey, powered radar, power loss, contact filtering')

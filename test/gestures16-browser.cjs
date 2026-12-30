@@ -17,7 +17,7 @@ async function open(browser,url,touch=true){
   const act=(key,v)=>p.locator('[data-act="'+key+'"]'+(v?'[data-value="'+v+'"]':'')+':visible').first()[touch?'tap':'click']()
   await p.goto(url)
   await act('solo');await act('seed','11');await act('faction','soviet')
-  await act('country','ussr');await act('deploy')
+  await act('country','ussr');await p.locator('#soloRelay').check();await act('deploy')
   await p.waitForFunction(()=>window.battleView()?.g.time>.25)
   return {p,act,errors}
 }

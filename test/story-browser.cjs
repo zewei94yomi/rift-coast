@@ -169,9 +169,9 @@ async function play(browser,url,width,height,side,id){
       assert.match(await p.locator('.watch-status').innerText(),/后段 1 \/ 3.*护车 → 双线联防/)
       await press('back')
       await p.evaluate(async()=>{
-        const g=window.gaming().g,{step,command,DEFS}=await import('./sim.js'),{updateMission}=await import('./missions.js')
+        const g=window.gaming().g,{step,command,DEFS,inSensorRange}=await import('./sim.js'),{updateMission}=await import('./missions.js')
         for(let i=0;i<24000&&g.winner===null;i++){
-          if(i%120===0)window.watchDuty(g,command,DEFS)
+          if(i%120===0)window.watchDuty(g,command,DEFS,inSensorRange)
           step(g);updateMission(g,.05)
         }
         if(g.winner!==0)throw Error('Evacuation failed: '+g.time+' '+g.mission.reason+' '+g.mission.objective)

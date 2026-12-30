@@ -384,6 +384,8 @@ test('both LAN seats see strategic warnings while fleet orders, MCVs and charge 
   await build('power',9,8,60);
   assert.ok(host.game.entities.some(e=>e.type==='destroyer'));
   await build('factory',15,16.5,62.5);
+  // Mine the additional cost of a full command centre before fielding it.
+  for(let n=0;host.game.players[0].money<10200&&n<52;n++)await advance(6);
   await issue({kind:'train',type:'mcv'});
   await build('radar',12,21,55);
   await build('power',9,8,63);
@@ -560,4 +562,35 @@ test('LAN restores the mineral report and executes waypoints, escort and undo wi
   assert.equal(own('tank').following,scout.id)
   await order('stop')
   await until(()=>own('tank').order==='stop','escort did not stop')
+})
+
+test('relay follows the host, and a moving command centre and explored route survive reconnection',async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  const room=await host.create()
+  assert.equal(room.relay,false)
+  await guest.join(room.code)
+  await assert.rejects(guest.configure({relay:true}),/房主/)
+  await assert.rejects(host.configure({relay:1}),/中继站/)
+  await host.configure({relay:true})
+  await until(()=>guest.info.relay===true,'未同步开启中继站')
+  await host.configure({relay:false})
+  await host.start(3)
+  await until(()=>host.game?.time>0&&guest.game?.time>0,'未开战')
+  const base=()=>host.game.entities.find(e=>e.id===1)
+  assert.ok(host.game.beacon.disabled&&guest.game.beacon.disabled)
+  assert.ok(host.game.chart.has(14,56)&&!guest.game.chart.has(14,56))
+  await assert.rejects(host.configure({relay:true}),/开局后/)
+  const order={kind:'relocate',ids:[1],x:22,y:52}
+  assert.equal(await guest.send(order),false)
+  assert.equal(await host.send(order),true)
+  await until(()=>base()?.packedHQ,'主基地未收车')
+  assert.equal(base().type,'mcv')
+  const old=host.game
+  host.stream.abort()
+  await until(()=>host.game!==old&&host.game.exploration,'未恢复视野')
+  assert.ok(host.game.chart.has(14,56))
+  await until(()=>base()?.type==='hq'&&base()?.x===22,'主基地未自动展开',8000)
+  assert.ok(!guest.game.chart.has(14,56))
+  assert.equal(base().y,52)
 })
