@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-pack="aaa548ea2779375dba61c7bb" data-megabytes="51">
+<html lang="zh-CN" data-pack="e3a5b84f364e05541e8b8438" data-megabytes="51">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -21,6 +21,7 @@
   <link rel="modulepreload" href="demolition.js">
   <link rel="modulepreload" href="countries.js">
   <link rel="modulepreload" href="exploration.js">
+  <link rel="modulepreload" href="formations.js">
   <link rel="modulepreload" href="support-clock.js">
   <link rel="modulepreload" href="version.js">
   <link rel="modulepreload" href="story.js">
@@ -29,6 +30,8 @@
   <link rel="modulepreload" href="audio.js">
   <link rel="modulepreload" href="portraits.js">
   <link rel="modulepreload" href="sprites.js">
+  <link rel="modulepreload" href="phase-effects.js">
+  <link rel="modulepreload" href="atmosphere.js">
   <link rel="modulepreload" href="comms.js">
   <link rel="modulepreload" href="callbook.js">
   <link rel="modulepreload" href="combat-sound.js">
@@ -40,7 +43,6 @@
   <link rel="modulepreload" href="world.js">
   <link rel="modulepreload" href="vision.js">
   <link rel="modulepreload" href="weather.js">
-  <link rel="modulepreload" href="atmosphere.js">
   <link rel="modulepreload" href="imprints.js">
   <link rel="modulepreload" href="designator.js">
   <link rel="modulepreload" href="lightning.js">
@@ -57,7 +59,6 @@
   <link rel="modulepreload" href="china.js">
   <link rel="modulepreload" href="cinema.js">
   <link rel="modulepreload" href="deployment.js">
-  <link rel="modulepreload" href="formations.js">
   <link rel="modulepreload" href="battle.js">
   <link rel="modulepreload" href="payloads.js">
   <link rel="modulepreload" href="contact.js">
@@ -103,7 +104,7 @@
       <button data-act="settings" aria-label="设置" title="游戏设置"><i data-icon="gear"></i></button>
       <button data-act="full" title="全屏 (F)"><i data-icon="full"></i><span>全屏</span></button>
     </div>
-    <footer><img src="assets/crest.svg" alt=""><strong>RIFT COAST</strong><small>V18.1</small><i></i><b></b><span id="sys">正在载入</span></footer>
+    <footer><img src="assets/crest.svg" alt=""><strong>RIFT COAST</strong><small>V19.0</small><i></i><b></b><span id="sys">正在载入</span></footer>
   </main>
   <main id="match" hidden>
     <div id="field">
@@ -129,6 +130,7 @@
         <button data-act="beacon" id="beacon" title="定位中继站 (R)"><i data-icon="tower"></i><span>中继站</span><small>中立</small><i class="capture"></i></button>
         <button data-act="support" data-value="drop" title="装甲空投 (Z)"><i data-icon="drop"></i><span>空投</span><small>120秒</small><i class="charge"></i></button>
         <button data-act="support" data-value="barrage" title="弹幕打击 (C)"><i data-icon="barrage"></i><span>弹幕</span><small>180秒</small><i class="charge"></i></button>
+        <button data-act="support" data-value="phase" id="phaseAction" hidden><i></i><span>战术</span><small>0%</small><i class="charge"></i></button>
         <button data-act="support" data-value="super" id="ultimate" hidden><i data-icon="super"></i><span>超武</span><small>0%</small><i class="charge"></i></button>
       </div>
       <div id="control" hidden><b></b><span>据点争夺 · 120 秒</span><b></b></div>

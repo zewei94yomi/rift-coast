@@ -29,20 +29,21 @@ export function contextFor(b,p,touch){
     if(!friendly||ctrl&&units.some(u=>u.id!==e.id)){
       // Use the simulation position, not the interpolated sprite. An unseen
       // section must never be disclosed by the cursor, even in a LAN game.
-      const walls=!friendly&&!d.flying&&w.alive?.some(v=>v.type==='wall')
+      const walls=!d.flying&&w.alive?.some(v=>v.type==='wall')
       const target=walls?w.alive.find(v=>v.id===e.id)??e:e
-      let clear=false,barrier,breach=false
+      let clear=false,barrier,breach=false,friendlyWall=false
       for(const u of units){
         if(u.id===e.id||!acceptsTarget(u,target,g))continue
         const wall=walls&&blockingWall(g,u,target)
         if(!wall||!w.alive?.some(v=>v.id===wall.id))clear=true
         else if(!barrier||!breach&&!DEFS[u.type].infantry){
           barrier={id:wall.id,source:u.id,target:e.id,x:wall.x,y:wall.y}
+          friendlyWall=allied(wall.owner,who,g)
           breach=!DEFS[u.type].infantry
         }
         if(clear&&(!walls||barrier))break
       }
-      if(barrier)return ['cover',(clear?'部分火力受阻':breach?'直射先击墙':'步兵需绕墙')+' · '+d.name,barrier]
+      if(barrier)return ['cover',(clear?'部分火力受阻':friendlyWall?'友方墙体挡射线':breach?'直射先击墙':'步兵需绕墙')+' · '+d.name,barrier]
       if(!clear)return ['blocked',e.type==='wall'&&units.some(u=>DEFS[u.type].infantry)?'步兵无法攻击围墙':'无法攻击 · '+d.name]
       return [d.flying?'antiAir':d.kind==='building'?'siege':'attack',friendly?'Ctrl + 右键 · 强攻'+(e.owner===who?'己方':'队友')+d.name:(d.flying?'拦截':d.kind==='building'?'攻坚':'攻击')+' · '+d.name]
     }

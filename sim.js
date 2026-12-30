@@ -2,6 +2,7 @@ import { SIZE, FOUR_PORTS, LAND_SIZE, maxPlayers, isLand, supportsFleet, facing,
 import {bridgeSpans, deckAt, terrainMap, terrainTarget, setDurability, nearestSection, repairSite} from './demolition.js'
 import {COUNTRIES,allowedSpecial,countryOf,defaultCountry,resolveCountry,validCountry} from './countries.js'
 import {Grid} from './exploration.js'
+import {openingLevels,validOpeningLevel} from './formations.js'
 import {INITIAL_SUPPORT,recharge,supportRate,supportTip} from './support-clock.js'
 export { SIZE, createMap }
 
@@ -13,14 +14,21 @@ export const SUPPORT = {
   paradrop:{name:'伞兵突降',cost:70,delay:4,radius:2,desc:'美国 · 从机场呼叫 5 名伞兵，在视野内空降，消耗 70 支援'},
   barrage: {name:'弹幕打击', cost:80, delay:3, radius:3.5,
     desc:'向视野内的目标发射七枚炮弹，打击敌方地面部队和建筑'},
+  phase: {name:'战术超武',cost:100,radius:1.5,delay:0},
   super: {name:'超级武器',cost:100,delay:5,radius:8,desc:'需要建造超级武器，独立充能 90 秒，可打击地图任意位置'}
 }
 const ultimates = {
   allies:{...SUPPORT.super,name:'闪电风暴',waves:[0,.9,1.8],desc:'8 格内三轮落雷，停火、停产并切断发电 8 秒。首轮命中电站或超武扣除敌方超武 35 充能，不伤友军'},
   soviet:{...SUPPORT.super,name:'核弹',radius:15,friendlyFire:true,desc:'爆炸半径 15 格，己方与队友同样受伤。可打击未探索区域'}
 }
+export const PHASE_TIME=75, IRON_TIME=12
+const phases={
+  allies:{...SUPPORT.phase,name:'超时空传送',desc:'选取 3×3 区域，再选落点。车辆、舰船和舱内乘员随行，裸露步兵与海陆错置的载具会损失。'},
+  soviet:{...SUPPORT.phase,name:'铁幕',desc:'3×3 区内的建筑和载具免疫伤害 12 秒。能保护敌人，也会杀伤双方步兵。'}
+}
+export const phaseFor=(g,owner)=>phases[g.factions[owner]]
 export const superFor = (g,owner)=>ultimates[g.factions[owner]]
-export const strikeFor = (g,kind,owner)=>kind==='super'?superFor(g,owner):SUPPORT[kind]
+export const strikeFor = (g,kind,owner)=>kind==='super'?superFor(g,owner):kind==='phase'?phaseFor(g,owner):SUPPORT[kind]
 const DROP_GROUP = ['tank','rifle','rifle']
 const PARATROOPERS=Array(5).fill('para')
 const airlift=kind=>kind==='paradrop'?PARATROOPERS:kind==='drop'?DROP_GROUP:null
@@ -33,7 +41,7 @@ const unit = (name, desc, hp, cost, time, producer, requires, speed, sight, rang
   ({name, desc, kind: 'unit', size: 1, hp, cost, time, power: 0, producer, requires, speed, sight,
     range, damage, interval, ...extra})
 
-export const DEFENSE = ['turret','wall','bunker','flak','superweapon','siegeGun','beamTower']
+export const DEFENSE = ['turret','wall','bunker','flak','superweapon','siegeGun','beamTower','phaseLab']
 export const DEFS = {
   engineer: unit('工程师','抵达后一次修满己方或队友建筑、桥梁，完成任务后离队。右键或轻点受损目标',85,360,5,'barracks',[],3.15,9,0,0,1,{infantry:true,utility:true}),
   siegeGun: structure('巨炮','法国 · 射程 16 格，重炮压制装甲集群。射速慢，需配机枪堡防步兵',2,1650,1680,19,-90,['radar'],18,
@@ -65,9 +73,10 @@ export const DEFS = {
     {range: 8, damage: 23, interval: .45, antiAir: true, vsAir: 1.4}),
   radar: structure('相控雷达', '侦察 21 格，断电降至 5 格。全队探明的区域永久可视', 2, 850, 850, 11, -40, ['factory'], 21),
   airfield: structure('机场', '部署直升机与战机，多座机场可加速生产', 3, 1300, 1350, 16, -55, ['radar']),
-  wall: structure('合金墙', '拦截敌方坦克炮与枪弹。导弹、曲射和空袭能越墙。步兵不能拆墙。横竖 6 格连墙，每段 $55', 1, 525, 55, 1, 0, [], 3),
+  wall: structure('合金墙', '双向拦截坦克炮与枪弹。导弹、曲射和空袭能越墙。步兵不能拆墙。横竖 6 格连墙，每段 $55', 1, 525, 55, 1, 0, [], 3),
   shipyard: structure('船坞','在 18 格内水域建造，部署舰艇。至少覆盖 3 格水面，桥下可通航',3,1450,950,11,-35,['refinery'],12),
   lab: structure('研究所','解锁磁轨枪兵、棱光战车和巡洋舰等高级装备',2,920,1200,14,-45,['radar'],10),
+  phaseLab: structure('时空枢纽','超时空传送 · 先选部队再选落点。敌我车辆、舰船能传送，步兵会损失。独立充能 75 秒',3,1450,2000,21,-90,['lab'],11),
   superweapon: structure('风暴塔','覆盖 8 格，瘫痪敌军、生产和发电 8 秒。首轮命中电站或超武扣除敌方超武 35 充能。不伤友军，充能 90 秒',3,1500,2200,23,-95,['lab'],11),
   flak: structure('防空塔','远程防空，连续发射两枚拦截导弹，缺电停火',1,660,650,8,-25,['barracks'],13,
     {range:11,damage:60,interval:1.9,burst:2,antiAir:true,airOnly:true}),
@@ -137,6 +146,7 @@ const sovietDefs = {
   wall: {...DEFS.wall,name:'钢墙',hp:600},
   shipyard: {...DEFS.shipyard,name:'船坞',hp:1700,power:-40},
   lab: {...DEFS.lab,name:'设计院',desc:'解锁喷火卫兵、破城坦克和战列舰等高级装备',hp:1100,power:-50},
+  phaseLab: {...DEFS.phaseLab,name:'铁幕装置',hp:1600,desc:'铁幕 · 3×3 区内敌我车辆、舰船和建筑无敌 12 秒，步兵会损失。独立充能 75 秒'},
   superweapon: {...DEFS.superweapon,name:'核弹井',desc:'核弹半径 15 格，建筑受外围冲击较轻。会误伤己方。充能 90 秒，缺电暂停',hp:1700,power:-115},
   flak: {...DEFS.flak,name:'高炮',desc:'对空发射破片炮弹，打击成群飞机，缺电停火',
     hp:750,range:9.6,burst:1,splash:2.8,damage:69,interval:1.1},
@@ -245,8 +255,8 @@ const validPoint = (g,x,y) => Number.isFinite(x) && Number.isFinite(y) && x>=0 &
 const tile = (g,x,y) => Math.floor(x) + g.size * Math.floor(y)
 const cell = (g,i) => ({x: i % g.size + .5, y: Math.floor(i / g.size) + .5})
 
-function commander(faction='allies') {
-  return {faction,money: 6000, charge: INITIAL_SUPPORT, power: 0, used: 0, buildQueue: [], defenseQueue: [], unitQueue: [], vehicleQueue: [], navyQueue: [], superCharge:0,
+function commander(faction='allies',funds=openingLevels.medium.funds) {
+  return {faction,money: funds, charge: INITIAL_SUPPORT, power: 0, used: 0, buildQueue: [], defenseQueue: [], unitQueue: [], vehicleQueue: [], navyQueue: [], superCharge:0, phaseCharge:0,
     stats: {income: 0, built: 0, trained: 0, destroyed: 0, lost: 0}}
 }
 
@@ -272,8 +282,9 @@ function atBase(g,owner,x=14,y=56) {
   return cornerPoint(g.size,g.corners[owner],x,y+g.size-SIZE)
 }
 
-export function createGame({fieldSupply = false, relay = false, seed = 1, ai = 'normal', control = false, fleetStart = false, superWeapons = true, mode = 'pvp', factions = [], countries = [], teams, bots=[]} = {}) {
+export function createGame({fieldSupply = false, startFunds='medium', startForces='medium', relay = false, seed = 1, ai = 'normal', control = false, fleetStart = false, superWeapons = true, mode = 'pvp', factions = [], countries = [], teams, bots=[]} = {}) {
   const N=sizeFor(seed), area=N*N, shift=N-SIZE
+  if(!validOpeningLevel(startFunds)||!validOpeningLevel(startForces))throw new RangeError('请选择有效的开局资金和部队档位')
   if (typeof relay!=='boolean') throw new RangeError('请选择有效的中继站规则')
   if (typeof superWeapons!=='boolean') throw new RangeError('请选择有效的超级武器规则')
   const custom=mode==='custom'
@@ -296,8 +307,8 @@ export function createGame({fieldSupply = false, relay = false, seed = 1, ai = '
   const levels=sides.map((_,i)=>custom ? bots[i]||null : i===1&&ai ? ai : null)
   const sharedCoast=mode==='coop' && N<FOUR_PORTS
   const corners=sharedCoast ? [0,1,0] : armyCorners(sides)
-  const g = {seed, size:N, mode, superWeapons, factions:armies, countries:nations, teams:sides, corners, bots:levels, eliminated:sides.map(()=>false),
-    time: 0, players: armies.map(f=>commander(f)), entities: [], ores: createOreFields(seed), flights:[], radiation:[], events: [], winner: null,
+  const g = {seed, size:N, mode, superWeapons, startFunds, startForces, factions:armies, countries:nations, teams:sides, corners, bots:levels, eliminated:sides.map(()=>false),
+    time: 0, players: armies.map(f=>commander(f,openingLevels[startFunds].funds)), entities: [], ores: createOreFields(seed), flights:[], radiation:[], events: [], winner: null,
     beacon:{disabled:!(relay||control),x:N/2,y:N/2,owner:null,capturing:null,progress:0,contested:false}, strikes:[]}
   if (control) g.control={scores:Array(Math.max(...sides)+1).fill(0),target:120}
   const map = createMap(seed)
@@ -312,6 +323,27 @@ export function createGame({fieldSupply = false, relay = false, seed = 1, ai = '
     shoreline: Uint8Array.from(map,t=>t!=='water' && blocksGround(t)), amphibious: new Uint8Array(area),
     losses:new Map(), alarms:new Map(), oreTick:0, revision: 0, seen: new Uint32Array(area), closed: new Uint32Array(area),
     cost: new Uint32Array(area), prev: new Int16Array(area), search: 0})
+  // Use fixed, mirrored clear cells so changing the army cannot strand a
+  // harvester or shift any buildings. Medium keeps the original spawn order.
+  const landForce=(add,second=false)=>{
+    const post=(type,x,y,u,v)=>second?add(type,u,v):add(type,x,y)
+    post('tank', 16.5,51.5,24.5,54.5)
+    post('scout',13.5,49.5,25.5,52.5)
+    if(startForces!=='low'){
+      post('rifle',18.5,52.5,23.5,55.5)
+      post('rifle',17.5,53.5,24.5,55.5)
+      post('rifle',18.5,54.5,25.5,55.5)
+    }
+    post('rocket',15.5,52.5,26.5,54.5)
+    if(startForces==='high'){
+      post('tank', 14.5,51.5,22.5,54.5)
+      post('tank', 18.5,51.5,24.5,52.5)
+      post('scout',16.5,49.5,22.5,52.5)
+      post('rifle',16.5,53.5,22.5,55.5)
+      post('rifle',17.5,52.5,23.5,53.5)
+      post('rocket',14.5,52.5,25.5,53.5)
+    }
+  }
   for (let owner=0;owner<sides.length;owner++) {
     if (sharedCoast && owner===2) continue
     const add = (t,x,y) => {
@@ -324,12 +356,7 @@ export function createGame({fieldSupply = false, relay = false, seed = 1, ai = '
       add('refinery', 8.5, 53.5)
       add('harvester', 9.5, 51.5)
     }
-    add('tank', 16.5, 51.5)
-    add('scout', 13.5, 49.5)
-    add('rifle', 18.5, 52.5)
-    add('rifle', 17.5, 53.5)
-    add('rifle', 18.5, 54.5)
-    add('rocket', 15.5, 52.5)
+    landForce(add)
   }
   if (sharedCoast) {
     // Two independent human bases on the same shore. The second ore field
@@ -340,12 +367,7 @@ export function createGame({fieldSupply = false, relay = false, seed = 1, ai = '
       add('power',30,60)
       add('refinery',29.5,63.5)
       add('harvester',27.5,62.5)
-      add('tank',24.5,54.5)
-      add('scout',25.5,52.5)
-      add('rifle',23.5,55.5)
-      add('rifle',24.5,55.5)
-      add('rifle',25.5,55.5)
-      add('rocket',26.5,54.5)
+      landForce(add,true)
     }
   }
   // Optional symmetric scenario. These vessels are starting units, replacing
@@ -358,7 +380,11 @@ export function createGame({fieldSupply = false, relay = false, seed = 1, ai = '
           ['destroyer',27.5,40.5],['submarine',24.5,40.5]] :
         [['shipyard',16.5,46.5],['transport',19.5,47.5],['carrier',17.5,42.5],
           ['destroyer',21.5,42.5],['submarine',22.5,39.5]]
+      if(startForces==='high')ships.push(...sharedCoast&&owner===2?
+        [['destroyer',28.5,42.5],['submarine',26.5,39.5]]:
+        [['destroyer',19.5,43.5],['submarine',21.5,40.5]])
       for(const [type,x,y] of ships){
+        if(startForces==='low'&&(type==='carrier'||type==='submarine'))continue
         const p=atBase(g,owner,x,y)
         spawn(g,owner,type,p.x,p.y)
       }
@@ -404,7 +430,7 @@ export function inSensorRange(g,owner,x,y){
 
 export function canPlace(g,owner,type,x,y) {
   if (!validOwner(g,owner) || g.eliminated?.[owner] || typeof type!=='string' || !Object.hasOwn(DEFS,type) || type==='hq') return false
-  if (type==='superweapon' && g.superWeapons===false) return false
+  if ((type==='superweapon'||type==='phaseLab') && g.superWeapons===false) return false
   return footprint(g,owner,type,x,y)
 }
 
@@ -513,7 +539,7 @@ function launchTile(g,x,y,occupied) {
 // defeat status. Purchased expansion vehicles still use the regular rules.
 export function relocationSite(g,e,x,y) {
   if(!e||!living(e)||e.missionSite||e.missionProtected||g.mission?.hq===e.id||
-     e.disabledUntil>g.time||e.type!=='hq'&&!e.packedHQ)return false
+     e.disabledUntil>g.time||e.phaseUntil>g.time||e.type!=='hq'&&!e.packedHQ)return false
   if(e.type==='hq'&&Math.hypot(x-e.x,y-e.y)<2)return false
   return footprint(g,e.owner,'hq',x,y,e)
 }
@@ -744,7 +770,100 @@ export function activeDropZones(g,owner) {
   return (p.dropZones??(p.dropZone?[p.dropZone]:[])).filter(z=>z.until>g.time+1e-6)
 }
 
-export function canSupport(g,owner,kind,x,y) {
+export function phaseReady(g,owner){
+  if(g.superWeapons===false)return '本局已关闭超级武器'
+  const p=g.players[owner]
+  const lab=g.entities.find(e=>e.type==='phaseLab'&&e.owner===owner&&living(e))
+  if(!lab)return '需要'+defFor(g,owner,'phaseLab').name
+  if(p.used>p.power)return '缺电，暂停充能与发射'
+  if(lab.disabledUntil>g.time)return '装置瘫痪中'
+  return p.phaseCharge>=100||phaseFor(g,owner).name+'还需 '+Math.ceil((100-(p.phaseCharge||0))*PHASE_TIME/100)+' 秒'
+}
+
+// Both the host and the touch preview use the same tile-centred footprint.
+// A building is covered when any occupied cell intersects the field.
+function inPhaseArea(e,p){
+  const r=building(e)?(3+DEFS[e.type].size)/2:1.5
+  return building(e)?Math.abs(e.x-p.x)<r&&Math.abs(e.y-p.y)<r:
+    Math.abs(Math.floor(e.x)-Math.floor(p.x))<=1&&Math.abs(Math.floor(e.y)-Math.floor(p.y))<=1
+}
+export function phasePreview(g,owner,x,y,from=null){
+  const chrono=g.factions[owner]==='allies'
+  const snap=(a,b)=>({x:Math.floor(a)+.5,y:Math.floor(b)+.5})
+  const result={kind:chrono?'chrono':'curtain',x,y,from:null,units:[],losses:[],error:null}
+  const fail=msg=>{result.error=msg;return result}
+  if(!validPoint(g,x,y)||from&&(!chrono||!validPoint(g,from.x,from.y)))return fail('请选择地图内的位置')
+  Object.assign(result,snap(x,y))
+  if(from)result.from=snap(from.x,from.y)
+  const src=result.from||result
+  if(!visible(g,owner,src.x,src.y)||!visible(g,owner,result.x,result.y))return fail('请先侦察目标区域')
+  if(from&&src.x===result.x&&src.y===result.y)return fail('请选择另一个落点')
+  const {units,losses}=result
+  for(const e of g.entities){
+    const d=DEFS[e.type]
+    if(!living(e)||d.flying||e.order==='embarked'||e.missionProtected||e.missionSite||
+       e.ironUntil>g.time||e.phaseUntil>g.time||chrono&&building(e)||
+       !inPhaseArea(e,src)||!spottedBy(g,owner,e))continue
+    units.push(e)
+    if(d.infantry)losses.push(e)
+  }
+  if(!units.length)return fail(chrono?'源区内没有可传送的地面部队或舰艇':'范围内没有可受影响的目标')
+  if(!from)return result
+  const map=runtime.get(g)?.map??terrainMap(g)
+  for(const u of units){
+    const d=DEFS[u.type]
+    if(d.infantry)continue
+    const a=u.x+(result.x-src.x),b=u.y+(result.y-src.y)
+    if(!validPoint(g,a,b))return fail('编队会移出战场，请调整落点')
+    if(!visible(g,owner,a,b))return fail('请先侦察落点')
+    const t=map[tile(g,a,b)]
+    if(!d.amphibious && (d.naval?t!=='water'&&t!=='bridge':t==='water')){
+      losses.push(u)
+      continue
+    }
+    if(t!=='water'&&blocksGround(t))return fail('岩石、树林或矿柱挡住落点')
+    for(const other of g.entities){
+      if(!living(other)||units.includes(other)||DEFS[other.type].flying)continue
+      const size=DEFS[other.type].size/2
+      const blocked=building(other)?Math.abs(Math.floor(a)+.5-other.x)<size&&Math.abs(Math.floor(b)+.5-other.y)<size:
+        sq(other.x-a)+sq(other.y-b)<.36
+      if(blocked&&spottedBy(g,owner,other))return fail('落点被占用，请调整位置')
+    }
+  }
+  return result
+}
+function launchPhase(g,owner,c){
+  const ready=phaseReady(g,owner)
+  if(ready!==true)return ready
+  const chrono=g.factions[owner]==='allies'
+  if(chrono?!c.from:c.from!=null)return '请按本国超武的步骤选择目标'
+  const field=phasePreview(g,owner,c.x,c.y,c.from)
+  if(field.error)return field.error
+  const s=runtime.get(g)
+  g.players[owner].phaseCharge=0
+  const flash=(kind,p)=>emit(g,kind,{owner,x:p.x,y:p.y,type:'phaseLab'})
+  if(chrono)flash('chronoOut',field.from)
+  flash(chrono?'chronoIn':'curtain',field)
+  recordTurn(g,owner,'strike',phaseFor(g,owner).name+' · '+field.units.length+' 个目标',field)
+  for(const e of field.units){
+    if(field.losses.includes(e)){
+      damage(g,owner,e,1e7)
+    }else if(chrono){
+      e.x+=field.x-field.from.x
+      e.y+=field.y-field.from.y
+      e.phaseUntil=g.time+1.2
+      assign(s,e,e.type==='harvester'?'harvest':'guard')
+      if(e.type==='transport'){
+        for(const u of g.entities)if(u.boarding===e.id)assign(s,u,'guard')
+      }
+    }else e.ironUntil=g.time+IRON_TIME
+  }
+  if(s.deaths){removeDead(g);s.deaths=false}
+  surveyTeams(g)
+  return true
+}
+
+export function canSupport(g,owner,kind,x,y,from=null) {
   if (!g || g.winner!==null || !validOwner(g,owner)) return '对局未开始或已结束'
   if (g.eliminated?.[owner]) return '当前席位已退出作战'
   if (typeof kind!=='string' || !Object.hasOwn(SUPPORT,kind)) return '未知支援类型'
@@ -752,6 +871,10 @@ export function canSupport(g,owner,kind,x,y) {
   const lock=expeditionLiftLock(g,owner,kind)
   if(lock)return lock
   const p=g.players[owner], d=SUPPORT[kind]
+  if(kind==='phase'){
+    const ready=phaseReady(g,owner)
+    return ready===true?phasePreview(g,owner,x,y,from).error||true:ready
+  }
   if (kind==='super') {
     if (g.superWeapons===false) return '本局已关闭超级武器'
     const battery=g.entities.find(e=>e.owner===owner && e.type==='superweapon' && living(e))
@@ -796,17 +919,18 @@ function lightning(g,strike,first) {
   const drained=first?new Set():null
   let outage=false
   for (const target of g.entities) {
-    if (!living(target) || allied(target.owner,strike.owner,g)) continue
+    if (!living(target) || target.ironUntil>g.time || allied(target.owner,strike.owner,g)) continue
     const distance=Math.sqrt(distance2(target,strike))
     if (distance>radius+1e-9) continue
     const falloff=1-distance/radius
     if(target.type==='power'&&!(target.disabledUntil>g.time))outage=true
     // A surge through several generators is still one discharge per power
     // grid. Later waves can disable latecomers but cannot drain them again.
-    if(first&&(target.type==='superweapon'||target.type==='power')&&!drained.has(target.owner)){
+    if(first&&(target.type==='superweapon'||target.type==='phaseLab'||target.type==='power')&&!drained.has(target.owner)){
       drained.add(target.owner)
       const player=g.players[target.owner]
       player.superCharge=Math.max(0,player.superCharge-35)
+      player.phaseCharge=Math.max(0,(player.phaseCharge||0)-35)
     }
     target.disabledUntil=Math.max(target.disabledUntil||0,strike.time+8)
     damage(g,strike.owner,target,first ? 190+610*falloff : 65+160*falloff)
@@ -921,7 +1045,7 @@ export function updateBase(g) {
   }
   // Equipment state travels with the entity, including visible enemy sites.
   for (const e of g.entities) {
-    if (!['radar','turret','superweapon','flak','bunker','depot','siegeGun','beamTower'].includes(e.type)) continue
+    if (!['radar','turret','superweapon','phaseLab','flak','bunker','depot','siegeGun','beamTower'].includes(e.type)) continue
     const p=g.players[e.owner]
     e.offline=p.used>p.power
   }
@@ -945,6 +1069,7 @@ function emit(g, kind, e, target, cause) {
     event.tx = target.x
     event.ty = target.y
     event.targetType = target.type
+    if(kind==='shot' && target.ironUntil>g.time)event.deflected=true
   }
   // Clients can keep the visible target until the lethal round arrives.
   // Only refer to an event number. This adds no extra target coordinates.
@@ -961,7 +1086,7 @@ export function canProduce(g, owner, type) {
   if (typeof type !== 'string' || !Object.hasOwn(DEFS,type) || type === 'hq') return '无法生产此项目'
   if (!g || g.winner !== null || !validOwner(g,owner)) return '对局未开始或已结束'
   const p = g.players[owner], d = defFor(g,owner,type), isUnit = d.kind === 'unit'
-  if (type==='superweapon' && g.superWeapons===false) return '本局已关闭超级武器'
+  if ((type==='superweapon'||type==='phaseLab') && g.superWeapons===false) return '本局已关闭超级武器'
   if (d.faction && d.faction!==g.factions[owner]) return '其他阵营的专属装备'
   if (d.country && !allowedSpecial(countryOf(g,owner),type)) return d.country+'专属装备'
   if (isLand(g.seed) && (type==='shipyard'||d.naval)) return g.seed===3?'赤沙盆地没有可用水域':'陆战地图没有可用水域'
@@ -974,7 +1099,7 @@ export function canProduce(g, owner, type) {
     if (supply && t==='refinery') continue
     if (!owns(g,owner,t)) return '需要' + defFor(g,owner,t).name
   }
-  if (type==='superweapon' && (owns(g,owner,type)||p.defenseQueue.some(a=>a.type===type))) return '每位指挥官限建一座超级武器'
+  if ((type==='superweapon'||type==='phaseLab') && (owns(g,owner,type)||p.defenseQueue.some(a=>a.type===type))) return '每种超级武器限建一座'
   if (p.money < d.cost) return '资金不足'
   if (isUnit && committed(g,owner) >= MAX_UNITS) return '已达部队上限'
   if (p[queueFor(type)+'Queue'].length >= (!isUnit ? 6 : d.infantry ? 12 : 32)) return '生产队列已满'
@@ -1491,6 +1616,7 @@ export function command(g, owner, c) {
   const s=runtime.get(g), p=g.players[owner]
   const {kind,type,x,y}=c
   if (Object.hasOwn(SUPPORT,kind)) {
+    if(kind==='phase')return launchPhase(g,owner,c)
     const why=canSupport(g,owner,kind,x,y)
     if (why!==true) return why
     if (kind==='super') p.superCharge=0
@@ -1559,6 +1685,7 @@ export function command(g, owner, c) {
   if (kind==='expand') {
     const vehicle=units.find(e=>e.type==='mcv')
     if (!vehicle) return '请先选择一辆基地车'
+    if(vehicle.phaseUntil>g.time)return '传送稳定中，稍后展开'
     if (vehicle.missionProtected) return (vehicle.missionLabel||'任务车')+'需要护送，不能展开'
     const site=expansionSite(g,vehicle)
     if (!site) return '开到陆地，附近需要 4×4 空地'
@@ -1570,6 +1697,7 @@ export function command(g, owner, c) {
     s.orders.delete(vehicle.id)
     const hq=spawn(g,owner,'hq',site.x,site.y)
     hq.hp=Math.ceil(hq.hp*vehicle.hp/maxHp(g,vehicle))
+    if(vehicle.ironUntil>g.time)hq.ironUntil=vehicle.ironUntil
     updateBase(g)
     p.stats.built++
     emit(g,'build',hq)
@@ -1633,6 +1761,7 @@ function removeDead(g) {
     for (let owner=0;owner<g.players.length;owner++) {
       const p=g.players[owner]
       if (!owns(g,owner,'superweapon')) p.superCharge=0
+      if (!owns(g,owner,'phaseLab')) p.phaseCharge=0
       // Immediately free up the queue whenever its last production site is lost.
       for (const queue of [p.unitQueue,p.vehicleQueue,p.navyQueue,p.buildQueue,p.defenseQueue]) {
         for (let i=queue.length-1;i>=0;i--) {
@@ -1964,8 +2093,9 @@ function acquire(g,e,o,moving=false) {
     const score=rank+dist*.15-bonus-(o.focus===a.id ? 5 : 0)-(ideal?135:preferred?35:0)-(returnFire?(specialist?24:120):0)
     // A visible, clear shot takes priority over firing into cover. Direct
     // infantry weapons cannot open a breach, even when returning fire.
-    const blocked=inRange && !!blockingWall(g,e,a)
-    if (blocked && d.infantry) continue
+    const screen=inRange && blockingWall(g,e,a)
+    if (screen && (d.infantry || allied(e.owner,screen.owner,g))) continue
+    const blocked=!!screen
     if (!chosen || (covered && !blocked) || (covered===blocked && score<best)) {
       chosen=a; best=score; covered=blocked
     }
@@ -1980,9 +2110,9 @@ function overWalls(d){
   return d.clearsWalls || d.flying || d.wing || d.torpedoes || d.suicide
 }
 
-// Clip the ray against each 1x1 hostile section and pick the earliest entry,
+// Clip the ray against each 1x1 section and pick the earliest entry,
 // not the first segment built. The touch cursor also runs on LAN snapshots
-// without a runtime index. Friendly walls never intercept outgoing fire.
+// without a runtime index. All walls block both directions of fire.
 export function blockingWall(g,e,target){
   const state=runtime.get(g)
   if(state ? !state.walls?.size : !g.entities?.length)return null
@@ -1994,7 +2124,7 @@ export function blockingWall(g,e,target){
   const top=Math.min(e.y,target.y)-.5,bottom=Math.max(e.y,target.y)+.5
   let first=null,limit=1
   for(const w of state?.walls??g.entities){
-    if(w.type!=='wall'||w.id===target.id||w.x<left||w.x>right||w.y<top||w.y>bottom||!living(w)||allied(e.owner,w.owner,g))continue
+    if(w.type!=='wall'||w.id===target.id||w.x<left||w.x>right||w.y<top||w.y>bottom||!living(w))continue
     const x=w.x-e.x,y=w.y-e.y
     const enter=Math.max(0,dx?(x-hx)/dx:0,dy?(y-hy)/dy:0)
     const leave=Math.min(1,dx?(x+hx)/dx:1,dy?(y+hy)/dy:1)
@@ -2019,6 +2149,7 @@ function hit(g,e,target,multiplier,direct=false) {
 }
 
 function damage(g,owner,target,amount,source) {
+  if(target.ironUntil>g.time)return
   // Piercing rounds, flame cones and splash must respect the infantry rule too.
   if(target.type==='wall'&&source&&DEFS[source.type]?.infantry)return
   const friendly=allied(owner,target.owner,g)
@@ -2214,7 +2345,10 @@ function attack(g,e,o,target,dt) {
   // replays now agree. Keep the actual order so a gap restores fire at once.
   const blockedBy=blockingWall(g,e,target)
   if (blockedBy) {
-    if (g.bots?.[e.owner] || d.infantry) return aiFlank(g,e,o,target,dt,blockedBy)
+    // Never turn a blocked shot into unrequested friendly fire. A mobile
+    // shooter with a focus order may step out through a friendly gun port.
+    if (g.bots?.[e.owner] || d.infantry || allied(e.owner,blockedBy.owner,g))
+      return aiFlank(g,e,o,target,dt,blockedBy)
     target=blockedBy
   }
   e.turretAngle=Math.atan2(target.y-e.y,target.x-e.x)
@@ -2371,11 +2505,16 @@ function engineerOrder(g,s,e,o,dt){
 }
 
 function act(g,e,dt) {
+  if(e.phaseUntil>g.time)return
   const s=runtime.get(g), p=g.players[e.owner], o=s.orders.get(e.id), d=defFor(g,e.owner,e.type)
   if (building(e)) {
     if (e.disabledUntil>g.time) return
     if (e.repairing) repair(g,e,p,o,dt)
     if (p.used>p.power) return
+    if (e.type==='phaseLab' && g.superWeapons!==false) {
+      const next=(p.phaseCharge||0)+dt*100/PHASE_TIME
+      p.phaseCharge=next>=100-1e-8?100:next
+    }
     if (e.type==='superweapon' && g.superWeapons!==false) {
       const next=p.superCharge+dt*100/90
       p.superCharge=next>=100-1e-8 ? 100 : next
@@ -2581,7 +2720,7 @@ const sitePlans = {
   beamTower: [[51.5,23.5],[55.5,21.5]],
   flak: [[54.5,18.5]],
   lab: [[62,13]],
-  siegeGun: [[54,20]], superweapon: [[56.5,5.5]]
+  siegeGun: [[54,20]], superweapon: [[56.5,5.5]], phaseLab: [[65.5,21.5]]
 }
 
 function chooseSite(g,s,type,count) {
@@ -2604,10 +2743,80 @@ function chooseSite(g,s,type,count) {
   }
 }
 
+// Closing one square is safe if its open cardinal neighbours can still
+// reach each other. Our pathfinder forbids cutting across a blocked corner.
+// A bounded local proof rejects long detours as well as completely sealed
+// exits, even when an ally has already built against this side of the base.
+function keepsLane(s,x,y){
+  const n=s.size,key=tile(s,x,y),dirs=[1,-1,n,-n]
+  const open=(i,j)=>j>=0&&j<s.blocked.length&&!s.blocked[j]&&Math.abs(j%n-i%n)<=1
+  const neighbours=dirs.map(d=>key+d).filter(i=>open(key,i))
+  if(neighbours.length<2)return false
+  const seen=new Set([key,neighbours[0]]),queue=[neighbours[0]]
+  for(const i of queue){
+    for(const d of dirs){
+      const j=i+d
+      if(seen.has(j)||!open(i,j)||Math.abs(j%n+.5-x)>4||Math.abs(Math.floor(j/n)+.5-y)>4)continue
+      seen.add(j)
+      queue.push(j)
+    }
+    if(neighbours.every(j=>seen.has(j)))return true
+  }
+  return false
+}
+
+// Short parapets back up the front line; never make a closed ring. Retest
+// each cell as it leaves the regular defence queue. Do not auto-link across
+// a gate, cover a loading berth or build on an active harvester route.
+function parapet(g,ai){
+  const s=runtime.get(g),owner=ai.owner
+  const friends=g.entities.filter(e=>living(e)&&allied(e.owner,owner,g))
+  const priority=['superweapon','phaseLab','hq','power','lab','radar']
+  const sites=friends.filter(e=>e.owner===owner&&priority.includes(e.type))
+    .sort((a,b)=>priority.indexOf(a.type)-priority.indexOf(b.type))
+  const logistics=friends.filter(e=>producerTypes.includes(e.type)||e.type==='refinery')
+  const routes=new Set()
+  for(const truck of friends)if(truck.type==='harvester'){
+    for(const i of s.orders.get(truck.id)?.path??[])routes.add(i)
+  }
+  const front=atBase(g,ai.enemy)
+  for(const site of sites){
+    const size=DEFS[site.type].size,r=size/2+.5
+    const sx=Math.sign(front.x-site.x)||1,sy=Math.sign(front.y-site.y)||1
+    const axes=[[sx,0],[0,sy]]
+    if(Math.abs(front.y-site.y)>Math.abs(front.x-site.x))axes.reverse()
+    const offsets=size===2?[-.5,.5]:size===3?[0,-1,1]:[.5,-.5,1.5,-1.5]
+    for(const [a,b] of axes){
+      // Bias an odd number of panels toward the incoming diagonal.
+      const positions=offsets.map(t=>({x:site.x+a*r+Math.abs(b)*sx*t,y:site.y+b*r+Math.abs(a)*sy*t}))
+      const occupied=positions.filter(p=>friends.some(w=>w.type==='wall'&&distance2(w,p)<.1)).length
+      if(occupied>=Math.min(3,size))break
+      for(const p of positions){
+        if(!canPlace(g,owner,'wall',p.x,p.y)||routes.has(tile(g,p.x,p.y)))continue
+        if(logistics.some(e=>Math.max(Math.abs(e.x-p.x),Math.abs(e.y-p.y))<=DEFS[e.type].size/2+1))continue
+        if(keepsLane(s,p.x,p.y))return {...p,single:true}
+      }
+      if(occupied)break
+    }
+  }
+}
+
+function aiWalls(g,ai,count,reserve){
+  const p=g.players[ai.owner]
+  if(g.time<14||g.time<(ai.nextWall||0)||!count('hq')||!count('barracks')||!count('harvester')||
+     p.defenseQueue.length||p.power<p.used||p.money<reserve+850)return
+  const cap=ai.ai==='easy'?5:ai.ai==='hard'?14:10
+  // Reserve construction room for the two strategic sites on long matches.
+  const later=ai.ai==='easy'||!g.superWeapons ? 0 : 2*['superweapon','phaseLab'].filter(t=>!count(t)).length
+  if(count('wall')>=Math.min(cap-later,count('lab')?cap:count('factory')?6:3))return
+  ai.nextWall=g.time+(ai.ai==='easy'?10:4)
+  if(parapet(g,ai))command(g,ai.owner,{kind:'build',type:'wall'})
+}
+
 function aiBuild(g,s,policy,count,danger) {
   const p=g.players[s.owner], queued=p.buildQueue[0],defense=p.defenseQueue[0]
   if (defense?.progress===1) {
-    const spot=chooseSite(g,s,defense.type,count(defense.type))
+    const spot=defense.type==='wall'?parapet(g,s):chooseSite(g,s,defense.type,count(defense.type))
     command(g,s.owner,spot ? {kind:'place',queue:'defense',...spot} : {kind:'cancel',queue:'defense',index:0})
   }
   if (queued) {
@@ -2630,7 +2839,8 @@ function aiBuild(g,s,policy,count,danger) {
   else if (policy.regroup&&count('radar')) return 0
   else if (policy.regroup&&g.time>=policy.radar&&!count('radar'))next='radar'
   else if (!isLand(g.seed) && !count('shipyard') && g.time>policy.radar*.74) next='shipyard'
-  else if (g.time>policy.radar && !count('radar')) next='radar'
+  else if ((policy.screen||g.time>policy.radar) && !count('radar')) next='radar'
+  else if (policy.screen && !count('airfield') && count('radar') && !policy.screen.guards.length) next='airfield'
   else if (danger && DEFS[danger.type].flying && !have('flak')) next='flak'
   else if (s.nation.special==='siegeGun' && count('radar') && !have('siegeGun') && !defense && g.time>=policy.air) next='siegeGun'
   else if (g.superWeapons&&g.factions[s.owner]==='allies'&&count('radar')&&
@@ -2638,6 +2848,9 @@ function aiBuild(g,s,policy,count,danger) {
   else if (count('radar') && (count('shipyard') || s.nation.special==='falcon' || s.nation.special==='para') && !count('airfield') && g.time>=policy.air*.8) next='airfield'
   else if (count('radar') && g.time>=policy.radar+30 && !count('lab')) next='lab'
   else if (g.superWeapons!==false && count('lab') && g.time>policy.air+16 && !have('superweapon')) next='superweapon'
+  else if (g.superWeapons && count('lab') && count('superweapon') &&
+    g.time>policy.air+38 && !have('phaseLab') && !defense && !danger && g.time>=(s.investUntil||0) &&
+    (p.money>=defFor(g,s.owner,'phaseLab').cost+500 || s.expanded || g.time>policy.air+178)) next='phaseLab'
   else if (g.time<s.investUntil&&!s.counter&&!s.expanded&&!count('mcv'))return 0
   else if ((g.mode==='coop' || g.time>90 && p.money>2000) && count('barracks')<2) next='barracks'
   else if (have('turret')<policy.guns&&!defense) next='turret'
@@ -2673,7 +2886,7 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
     }else if(expand&&!g.control&&!g.mission&&!g.fleetStart&&s.ai!=='easy'&&
         (!g.superWeapons||count('superweapon'))&&committed(g,s.owner)>=18&&p.money>=1800){
       if(g.time>=(s.nextInvestment||0)){
-        s.investUntil=g.time+46
+        s.investUntil=g.time+55
         s.nextInvestment=g.time+100
       }
       if(g.time<s.investUntil)return
@@ -2697,8 +2910,15 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
   // vehicle line with replacement tanks while the carrier goes unescorted.
   const coverFleet=airMission&&g.fleetStart&&!s.nextFlight&&
     (!policy.regroup||p.money>=reserve+defFor(g,s.owner,'fighter').cost+900)
-  const priority=coverFleet?'fighter':response&&count('factory')?response:
-    airMission?'fighter':s.encircle&&battery?'arty':lineBreaker?'assault':battery?'arty':null
+  // Build a balanced fire section before ordering more direct-fire armour.
+  const firePlan=policy.screen && !policy.regroup
+  const batteryGoal=firePlan&&count('radar')&&count('factory')&&count('arty')<2
+  const strikeWing=firePlan&&!policy.screen.guards.length&&count('airfield')&&
+    !count('fighter')&&!count('heli')&&!count('falcon')
+  const siegeOrder=batteryGoal&&!count('arty')?'arty':strikeWing?(count('lab')?'fighter':'heli'):batteryGoal?'arty':null
+  const priority=coverFleet?'fighter':siegeOrder||
+    (response&&count('factory')?response:
+    airMission?'fighter':s.encircle&&battery?'arty':lineBreaker?'assault':battery?'arty':null)
   if(priority&&count('harvester')>=count('refinery')&&!p.vehicleQueue.length){
     const cost=defFor(g,s.owner,priority).cost
     if(p.money>=reserve+cost){
@@ -2716,7 +2936,11 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
       ...(seaThreat ? ['destroyer','submarine'] : []),
       'transport','destroyer','submarine','carrier','cutter','cruiser'
     ]
-    const type=orders.find(type=>!count(type) && defFor(g,s.owner,type).requires.every(count)) ||
+    // Save the cost of the deck group rather than spending it on a
+    // cruiser immediately before the runway opens.
+    const deck=!count('carrier') && count('destroyer') && count('submarine') &&
+      (count('airfield') || p.buildQueue.some(job=>job.type==='airfield'))
+    const type=deck ? 'carrier' : orders.find(type=>!count(type) && defFor(g,s.owner,type).requires.every(count)) ||
       (seaThreat && count('submarine')<policy.squad ? 'submarine' : count('destroyer')<policy.squad ? 'destroyer' : null)
     if (type) {
       const {cost}=defFor(g,s.owner,type)
@@ -2739,6 +2963,8 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
       count('harvester')>=count('refinery') && (!airThreat || count('aa') || count('rocket'))) {
     if (command(g,s.owner,{kind:'train',type:special})===true) s.nextSpecial=g.time+def.time+(special==='para'?28:12)
   }
+  if (firePlan && count('barracks') && !p.unitQueue.length && count('rocket')<policy.squad+2 &&
+      p.money>=reserve+defFor(g,s.owner,'rocket').cost)command(g,s.owner,{kind:'train',type:'rocket'})
   if (committed(g,s.owner)>=target) return
   // Run both lines, but keep cash for the next vehicle instead of exhausting
   // a narrow mining income on riflemen before each tank can be ordered.
@@ -2812,7 +3038,7 @@ function aiRecovery(g,s,count,sites) {
   if (p.vehicleQueue[0]?.type==='harvester' || p.buildQueue[0]?.type==='refinery' ||
       (!count('power') && p.buildQueue[0]?.type==='power')) return true
   const cost=defFor(g,s.owner,type).cost
-  const surplus=['superweapon','lab','depot','shipyard','flak','beamTower','siegeGun','bunker','airfield','radar','turret','power','refinery','barracks']
+  const surplus=['phaseLab','superweapon','lab','depot','shipyard','flak','beamTower','siegeGun','bunker','airfield','radar','turret','power','refinery','barracks']
   const sellable=sites.filter(e=>surplus.includes(e.type) &&
     (!['power','refinery'].includes(e.type) || count(e.type)>1))
     .sort((a,b)=>surplus.indexOf(a.type)-surplus.indexOf(b.type))
@@ -3224,7 +3450,7 @@ function aiSorties(g,s,fleet,spotted,known,policy) {
 function aiPursuit(g,s,spotted,troops,policy){
   if(g.time<policy.first||g.time<(s.nextPursuit||0)||g.control)return
   s.nextPursuit=g.time+(s.encircle?2:4)
-  const air=troops.filter(e=>e.type==='fighter')
+  const air=policy.screen?[]:troops.filter(e=>e.type==='fighter')
   if(air.length){
     const defense=spotted.filter(e=>DEFS[e.type].antiAir&&!e.offline&&!(e.disabledUntil>g.time))
     const targets=spotted.filter(e=>e.type!=='wall')
@@ -3253,7 +3479,7 @@ function aiPursuit(g,s,spotted,troops,policy){
     }
   }
   const assault=s.breach||g.time<(s.stormUntil||0)
-  if(!assault)return
+  if(!assault||policy.screen)return
   const objectives=spotted.filter(t=>building(t)&&!DEFENSE.includes(t.type))
   if(!objectives.length)return
   const priority=t=>(t.disabledUntil>g.time?7:0)+(s.encircle ?
@@ -3269,7 +3495,59 @@ function aiPursuit(g,s,spotted,troops,policy){
   }
 }
 
+// A strategic reserve is committed only from known ground. Try a few
+// different flanks, never spend a charge on friendly infantry or a bad landing.
+function tacticalReserve(g,s,own,spotted){
+  const owner=s.owner
+  if(g.players[owner].phaseCharge<100||g.time<(s.nextPhase??0)||phaseReady(g,owner)!==true)return
+  s.nextPhase=g.time+3
+  const enemy=spotted.filter(e=>e.type!=='wall'&&living(e)&&!(e.ironUntil>g.time))
+  if(g.factions[owner]==='soviet'){
+    let best=0,chosen
+    for(const a of own){
+      if(!isTank(a.type)&&!['factory','hq','superweapon','phaseLab','refinery','carrier','destroyer','arty'].includes(a.type))continue
+      const salvo=g.strikes.some(k=>k.kind==='super'&&distance2(k,a)<sq(superFor(g,k.owner).radius)&&
+        (!allied(owner,k.owner,g)||superFor(g,k.owner).friendlyFire))
+      if(!salvo&&!enemy.some(t=>DEFS[t.type].range&&distance2(a,t)<sq(10)))continue
+      const plan=phasePreview(g,owner,a.x,a.y)
+      if(plan.error||plan.losses.some(e=>allied(e.owner,owner,g))||
+        plan.units.some(e=>!DEFS[e.type].infantry&&!allied(e.owner,owner,g)))continue
+      const value=plan.units.reduce((v,e)=>v+(isTank(e.type)?5:e.type==='wall'?0:building(e)?4:2),salvo?25:0)
+      if(value>best){best=value;chosen=plan}
+    }
+    if(chosen)command(g,owner,{kind:'phase',x:chosen.x,y:chosen.y})
+    return
+  }
+  const priorities={superweapon:9,phaseLab:8,power:7,factory:6,refinery:5,hq:4}
+  const sites=enemy.filter(t=>priorities[t.type]).sort((a,b)=>priorities[b.type]-priorities[a.type])
+  if(!sites.length)return
+  const groups=[]
+  for(const a of own){
+    if(!isTank(a.type)||a.boarding)continue
+    const plan=phasePreview(g,owner,a.x,a.y)
+    if(!plan.error&&plan.units.length>=2&&plan.units.every(e=>e.owner===owner&&
+        !e.boarding&&(isTank(e.type)||['aa','arty','scout'].includes(e.type))))groups.push(plan)
+  }
+  groups.sort((a,b)=>b.units.length-a.units.length)
+  for(const source of groups.slice(0,2))for(const t of sites.slice(0,3)){
+    if(distance2(t,source)<sq(13))continue
+    const from={x:source.x,y:source.y}
+    for(const [dx,dy] of [[4,0],[-4,0],[0,4],[0,-4],[3,3],[-3,-3],[3,-3],[-3,3]]){
+      const x=t.x+dx,y=t.y+dy
+      if(enemy.some(a=>DEFS[a.type].range&&building(a)&&distance2(a,{x,y})<36))continue
+      const field=phasePreview(g,owner,x,y,from)
+      if(field.error||field.losses.length||field.units.some(e=>blockingWall(g,
+        {...e,x:e.x+field.x-from.x,y:e.y+field.y-from.y},t)))continue
+      if(command(g,owner,{kind:'phase',from,x,y})===true){
+        command(g,owner,{kind:'attack',ids:source.units.map(e=>e.id),target:t.id})
+        return
+      }
+    }
+  }
+}
+
 function aiStrategic(g,s,fleet,spotted,own,policy) {
+  tacticalReserve(g,s,own,spotted)
   const known=[...s.contacts.values()]
   if (g.superWeapons!==false && g.time>=policy.super && g.players[s.owner].superCharge>=100) {
     const {radius,friendlyFire}=superFor(g,s.owner)
@@ -3591,7 +3869,7 @@ function fightAtHome(g,s,troops,local,sites){
     if(d.suicide||distance2(e,post)>sq(s.ai==='hard'?36:29))continue
     const enemies=local.filter(t=>acceptsTarget(e,t,g))
     if(!enemies.length)continue
-    if(enemies.some(t=>distance2(e,t)<=sq(weaponRange(g,e)))){
+    if(enemies.some(t=>distance2(e,t)<=sq(weaponRange(g,e))&&!blockingWall(g,e,t))){
       if(e.order!=='stop')hold.push(e.id)
     }else if(distance2(e,meet)>sq(2.5)||e.order==='stop'){
       if(e.order!=='attackMove'||!e.goal||distance2(e.goal,meet)>sq(5))reserve.push(e.id)
@@ -3602,6 +3880,87 @@ function fightAtHome(g,s,troops,local,sites){
   if(reserve.length)command(g,s.owner,{kind:'attackMove',ids:reserve,...meet})
   s.nextDefense=g.time+(s.ai==='hard'?.9:1.5)
   s.defenseTurns=(s.defenseTurns||0)+1
+}
+
+// Commit a siege section only against a confirmed target behind a confirmed
+// enemy screen. One isolated decoy or an unseen enclosure cannot influence
+// production. Project from the approach, ignoring distant unrelated walls.
+function screenedSite(g,s,spotted,troops){
+  const walls=new Set(spotted.filter(e=>e.type==='wall'))
+  if(!walls.size)return
+  const value={phaseLab:9,superweapon:9,power:7,refinery:6,hq:6,factory:5,radar:4,barracks:3,lab:3}
+  let site,best=-Infinity
+  for(const t of spotted){
+    if(!value[t.type])continue
+    let lead=s.home
+    for(const u of troops){
+      if(!DEFS[u.type].flying&&distance2(u,t)<distance2(lead,t))lead=u
+    }
+    const r=Math.sqrt(distance2(t,lead))
+    if(!r)continue
+    const f=Math.min(1,10/r)
+    const from={x:t.x+(lead.x-t.x)*f,y:t.y+(lead.y-t.y)*f,type:'tank',owner:s.owner}
+    if(!walls.has(blockingWall(g,from,t)))continue
+    const score=value[t.type]+(1-t.hp/maxHp(g,t))*3-Math.min(6,.08*r)
+    if(score>best){site=t;best=score}
+  }
+  if(!site)return
+  const guards=spotted.filter(a=>building(a)&&DEFS[a.type].antiAir&&!a.offline&&
+    !(a.disabledUntil>g.time)&&distance2(a,site)<sq(weaponRange(g,a)))
+    .sort((a,b)=>distance2(a,s.home)-distance2(b,s.home))
+  return {site,guards}
+}
+
+// Missiles and guns suppress the first active AA installation. Aircraft
+// hold back until the target is open. Retain existing locks so a new think
+// never resets pathfinding, volleys, loading, evasion or rally points.
+function bombardScreen(g,s,policy,troops){
+  const waiting=s.orbit
+  s.orbit=null
+  if(!policy.screen)return
+  const {site,guards}=policy.screen,orders=runtime.get(g).orders
+  const ready=troops.filter(e=>!['board','stop','escort'].includes(e.order)&&
+    (e.order!=='move'||waiting?.includes(e.id)&&!g.strikes.length)&&
+    !(e.disabledUntil>g.time)&&!orders.get(e.id).aid&&
+    (!g.control||!coversBeacon(e,g.beacon))&&
+    (distance2(e,site)<=sq(18)||waiting?.includes(e.id)||s.lastWave?.includes(e.id)||g.time>=policy.first))
+    .sort((a,b)=>distance2(a,site)-distance2(b,site))
+  const section=new Set()
+  function assignGroup(types,n,target){
+    for(const u of ready){
+      if(!types.includes(u.type)||!overWalls(defFor(g,u.owner,u.type)))continue
+      if(u.order!=='attack'||orders.get(u.id).target!==target.id){
+        if(command(g,s.owner,{kind:'attack',ids:[u.id],target:target.id})!==true)continue
+      }
+      section.add(u.id)
+      if(--n<=0)break
+    }
+  }
+  const suppress=guards[0]??site
+  assignGroup(['arty'],2,suppress)
+  assignGroup(['rocket','mortar','aa'],policy.squad+1,suppress)
+  if(!guards.length)assignGroup(['fighter','falcon','heli'],2,site)
+  else if(section.size){
+    // A guard order can pursue a turret up to sight range. Orbit just
+    // outside that radius until the guns have suppressed the batteries.
+    s.orbit=[]
+    for(const u of troops){
+      if(!DEFS[u.type].flying||orders.get(u.id).aid||u.order==='escort')continue
+      const gun=guards.find(a=>distance2(a,u)<sq(sightFor(g,u)+1))
+      if(!gun&&!waiting?.includes(u.id))continue
+      if(gun&&u.order!=='move'){
+        const angle=Math.atan2(u.y-gun.y,u.x-gun.x),r=sightFor(g,u)+2
+        for(const turn of [0,1,-1,2,-2,3,-3,4]){
+          const a=angle+turn*Math.PI/4,x=gun.x+r*Math.cos(a),y=gun.y+r*Math.sin(a)
+          if(validPoint(g,x,y)&&guards.every(t=>distance2(t,{x,y})>sq(r-1))&&
+            command(g,s.owner,{kind:'move',ids:[u.id],x,y})===true)break
+        }
+      }
+      s.orbit.push(u.id)
+      section.add(u.id)
+    }
+  }
+  return section
 }
 
 function aiThink(g,s) {
@@ -3619,7 +3978,7 @@ function aiThink(g,s) {
   s.enemy=opponents[0]
   const enemyBase=atBase(g,s.enemy)
   const own=g.entities.filter(e=>e.owner===s.owner)
-  const sites=own.filter(building)
+  const sites=own.filter(e=>building(e)&&e.type!=='wall')
   const troops=own.filter(e=>!building(e) && e.order!=='board' && !DEFS[e.type].utility && !DEFS[e.type].naval && DEFS[e.type].range)
   const fleet=own.filter(e=>DEFS[e.type].naval)
   const count=type=>own.filter(e=>e.type===type).length
@@ -3655,13 +4014,17 @@ function aiThink(g,s) {
   // wider flanking manoeuvre. Stop as soon as a site is confirmed lost.
   s.encircle=s.breach&&!g.mission&&s.ai!=='easy'&&
     g.time-(s.breakthrough??policy.first)>policy.wave*(g.fleetStart?5:3)
+  if(!threat&&!engaged)policy.screen=screenedSite(g,s,spotted,troops)
   const recovering=aiRecovery(g,s,count,sites)
   if(!recovering)fortify(g,s,count)
   const reserve=!recovering || g.players[s.owner].buildQueue.length ? aiBuild(g,s,policy,count,threat) : 0
   if (!recovering) aiTrain(g,s,policy,count,reserve,spotted.some(e=>DEFS[e.type].flying),
     spotted.some(e=>DEFS[e.type].naval || e.type==='shipyard'),demand)
   if(!recovering&&!threat){
-    if(!engaged)aiProspect(g,s,own,spotted)
+    if(!engaged){
+      aiProspect(g,s,own,spotted)
+      if(g.time>=(s.investUntil||0))aiWalls(g,s,count,reserve)
+    }
     aiBridgeRepair(g,s,own,spotted,enemyBase,reserve,policy)
   }
   for (const e of sites) {
@@ -3723,10 +4086,11 @@ function aiThink(g,s) {
       s.lastWave=null
     }
   }
+  const section=bombardScreen(g,s,policy,troops)
   const deadline=s.nextWave??policy.first
   if (g.time<deadline||engaged) return
   if (g.control && (g.beacon.owner!==s.team || g.beacon.contested || g.beacon.capturing!==null)) return
-  const force=troops.filter(e=>e.order!=='board' && (!g.control || !coversBeacon(e,g.beacon)) && (distance2(e,home)>sq(20) || !threat))
+  const force=troops.filter(e=>!section?.has(e.id) && e.order!=='board' && (!g.control || !coversBeacon(e,g.beacon)) && (distance2(e,home)>sq(20) || !threat))
     .sort((a,b)=>distance2(a,enemyBase)-distance2(b,enemyBase))
   if (!force.length) return
   const keep=count('hq') && (s.counter||g.time<deadline+policy.wave) ? (s.breach?Math.ceil(policy.keep/2):policy.keep) : 0
@@ -3814,6 +4178,7 @@ export function resumeSimulation({game:g,state:s,view,version}){
     cost:new Uint32Array(n),prev:new Int16Array(n),search:0})
   // IndexedDB preserves typed arrays and Maps but not user-defined prototypes.
   // Older matches used double wall HP. Preserve the fraction still standing.
+  for(const p of g.players)p.phaseCharge??=0
   s.walls=new Set(g.entities.filter(e=>e.type==='wall'))
   if(['16.0','17.0','18.0'].includes(version)){
     for(const wall of s.walls)wall.hp=Math.ceil(wall.hp/2)

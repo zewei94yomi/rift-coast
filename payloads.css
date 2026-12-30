@@ -9,7 +9,11 @@
   --rail-space: calc((var(--plate-w) + 2px) * var(--plates) + 4px + var(--rail-inset) + 6px);
 }
 #match.fold #field { --rail-inset: calc(var(--pad) + var(--right)) }
-#field:has(#ultimate:not([hidden])) { --plates: 4 }
+#field:has(:is(#ultimate,#phaseAction):not([hidden])) { --plates: 4 }
+#field:has(#ultimate:not([hidden])):has(#phaseAction:not([hidden])) { --plates: 5 }
+#field:has(#beacon[hidden]) { --plates: 2 }
+#field:has(#beacon[hidden]):has(:is(#ultimate,#phaseAction):not([hidden])) { --plates: 3 }
+#field:has(#beacon[hidden]):has(#ultimate:not([hidden])):has(#phaseAction:not([hidden])) { --plates: 4 }
 #match #field #storyHud { right: var(--rail-space) }
 
 #match #field #support {

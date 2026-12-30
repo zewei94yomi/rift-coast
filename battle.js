@@ -6,7 +6,7 @@ import {contact} from './contact.js'
 import {updateMission} from './missions.js'
 import {missionHud} from './story.js'
 import {COUNTRIES,allowedSpecial,countryOf} from './countries.js'
-import {acceptsTarget,activeDropZones,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, wallPlan, canProduce, step, command, SUPPORT, canSupport, expeditionLiftLock, defFor, productionRate, producerTypes as rallyTypes, productionSite, productionCostWarning, queueFor, side, allied, expansionSite, superFor} from './sim.js'
+import {acceptsTarget,activeDropZones,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, wallPlan, canProduce, step, command, SUPPORT, canSupport, expeditionLiftLock, defFor, productionRate, producerTypes as rallyTypes, productionSite, productionCostWarning, queueFor, side, allied, expansionSite, superFor,phaseFor,phasePreview,phaseReady,PHASE_TIME} from './sim.js'
 import {MINIATURES,drawIcon} from './sprites.js'
 import {icon, button} from './icons.js'
 import {teamColors,teamName,slotName} from './livery.js'
@@ -105,6 +105,10 @@ export class Battle {
     national.setAttribute('aria-label',national.title)
     $('match').dataset.country=this.country
     this.super=superFor(g,player)
+    this.phaseWeapon=phaseFor(g,player)
+    this.phaseFrom=null
+    $('phaseAction').querySelector('span').textContent=this.faction==='allies'?'时空':'铁幕'
+    $('phaseAction').title=this.phaseWeapon.name+' · '+this.phaseWeapon.desc+' (Shift + V)'
     this.cards=[]
     this.exits=new Map()
     this.refunding=new Map()
@@ -122,7 +126,7 @@ export class Battle {
     this.land=isLand(g.seed)
     this.catalogues=Object.fromEntries(Object.entries(types).map(([tab,list])=>[tab,list.filter(t=>
       (!g.mission?.supply||t!=='harvester'&&t!=='refinery')&&
-      (g.superWeapons!==false||t!=='superweapon')&&allowedSpecial(this.country,t)&&(!DEFS[t].faction||DEFS[t].faction===this.faction)&&(!this.land||t!=='shipyard'&&!DEFS[t].naval))]))
+      (g.superWeapons!==false||!['superweapon','phaseLab'].includes(t))&&allowedSpecial(this.country,t)&&(!DEFS[t].faction||DEFS[t].faction===this.faction)&&(!this.land||t!=='shipyard'&&!DEFS[t].naval))]))
     this.tabs=Object.keys(types).filter(tab=>this.catalogues[tab].length)
     $('tabs').querySelector('[data-value=navy]').hidden=this.land
     this.completed={}
@@ -222,7 +226,7 @@ export class Battle {
     if(result!==true){this.toast(result);sound('warn');return false}
     // Terrain-dependent unit replacements can occur between simulation ticks.
     // Hit-testing must see the new HQ even if the next tap precedes the next frame.
-    if(['relocate','expand','place','sell'].includes(cmd.kind)){
+    if(['relocate','expand','place','sell','phase'].includes(cmd.kind)){
       this.world.tick=null
       this.world.drawn=this.world.drawn.filter(e=>e.owner!==this.player).concat(this.mine)
     }
@@ -324,6 +328,7 @@ export class Battle {
     $('detachments').hidden=true
     if(!$('chart').hidden){this.chart(false);return true}
     if(this.place||this.mode){
+      this.phaseFrom=this.phaseRisk=null
       this.place=this.mode=this.ghost=this.aim=null
       this.orders()
       return true
@@ -343,12 +348,17 @@ export class Battle {
     const stuck=units.filter(u=>u.routeBlocked)
     const canSet=units.length===1&&this.exits.has(e.type)
     const preferred=canSet&&this.exits.get(e.type)===e.id
-    const key=[this.place,this.singleWall,this.mode,e?.id,e?.type,canSet,preferred,e?.missionSite,e?.missionLabel,units.length,!!stuck.length,!!e?.repairing,e&&building(e)&&['attack','demolish'].includes(e.order)].join('/')
+    const key=[this.place,this.singleWall,!!this.phaseFrom,this.mode,e?.id,e?.type,canSet,preferred,e?.missionSite,e?.missionLabel,units.length,!!stuck.length,!!e?.repairing,e&&building(e)&&['attack','demolish'].includes(e.order)].join('/')
     if(key!==this.orderKey){
       this.orderKey=key
       $('orders').scrollLeft=0
       if(block){
-        if(this.place==='wall'){
+        if(this.mode==='phase'){
+          const first=this.faction==='allies'&&!this.phaseFrom
+          const prompt=this.faction==='soviet'?'铁幕 · 选保护区':first?'① 选传送区':'② 选落点'
+          $('placement').innerHTML='<strong>'+prompt+'</strong>'+button('chart','地图','map')+
+            (this.phaseFrom?button('relock','重选','route'):'')+button('confirm',first?'锁定':'施放','check')+button('close','取消')
+        }else if(this.place==='wall'){
           $('placement').innerHTML='<strong></strong>'+button('wallMode',this.singleWall?'连墙':'单段','wallMode')+button('confirm','部署','check')+button('close','取消')
           $('placement').querySelector('[data-act=wallMode]').title=this.singleWall?'开启自动连墙':'关闭自动连墙，只部署一段'
           this.wallQuote=null
@@ -598,6 +608,7 @@ export class Battle {
     for(const el of $('support').querySelectorAll('[data-act=support]')){
       const kind=el.dataset.value,d=SUPPORT[kind],lock=expeditionLiftLock(g,this.player,kind)
       const available=!lock&&energy>=d.cost
+      if(kind==='phase')continue
       if(kind!=='super'){
         const wait=secondsTo(d.cost,me.charge,rate),lifts=kind==='drop'?g.mission?.supply?.lifts:null
         const status=lock?(lock.includes('首令')?'首令后':'无架次'):wait?wait+'秒':lifts!=null?'余'+lifts+'次':'就绪'
@@ -624,6 +635,22 @@ export class Battle {
       if(!off&&charged&&!this.armed){this.toast(this.super.name+'就绪 · 选择目标区域');sound('armed')}
       this.armed=!off&&charged
     }else if(this.mode==='super')this.cancel()
+    const phase=mine.find(e=>e.type==='phaseLab'),plate=$('phaseAction')
+    plate.hidden=!phase
+    if(phase){
+      const energy=me.phaseCharge||0,off=me.used>me.power||phase.disabledUntil>g.time
+      const ready=!off&&energy>=100
+      label(plate.querySelector('small'),off?'暂停':ready?'就绪':Math.ceil((100-energy)*PHASE_TIME/100)+'秒')
+      plate.style.setProperty('--fill',energy/100)
+      plate.classList.toggle('active',this.mode==='phase')
+      plate.classList.toggle('available',ready)
+      plate.classList.toggle('unavailable',!ready)
+      if(ready&&!this.phaseArmed){this.toast(this.phaseWeapon.name+'就绪 · Shift + V');sound('armed')}
+      this.phaseArmed=ready
+    }else{
+      this.phaseArmed=false
+      if(this.mode==='phase')this.cancel()
+    }
     this.showInfo(this.focusCard)
     const who=b.capturing??b.owner
     label(station.querySelector('small'),b.contested?'交战':b.capturing!=null?Math.floor(100*b.progress)+'%':b.owner==null?'中立':b.owner===this.side?'加速':'敌方')
@@ -983,18 +1010,21 @@ export class Battle {
       case 'alarm':if(this.alarm)w.cam=project(this.alarm);break
       case 'paradrop':return this.button('support','paradrop')
       case 'support':{
-        const d=value==='super'?this.super:SUPPORT[value]
+        const d=value==='super'?this.super:value==='phase'?this.phaseWeapon:SUPPORT[value]
         if(!d)return
         const lock=expeditionLiftLock(this.g,this.player,value)
         if(lock){this.toast(lock);return sound('warn')}
-        if(value==='super'){
+        if(value==='phase'){
+          const ok=phaseReady(this.g,this.player)
+          if(ok!==true){this.toast(ok);return sound('warn')}
+        }else if(value==='super'){
           const ok=canSupport(this.g,this.player,'super',36,36)
           if(ok!==true){this.toast(ok+' · '+d.name);return sound('warn')}
         }else if(this.me.charge<d.cost){
           this.toast(supportTip(d,this.me.charge,supportRate(this.g.beacon,this.side)),3100)
           return sound('warn')
         }
-        this.aim=this.place=this.ghost=null
+        this.phaseFrom=this.phaseRisk=this.aim=this.place=this.ghost=null
         this.mode=this.mode===value?null:value
         if(this.mode){
           const zones=activeDropZones(this.g,this.player)
@@ -1054,6 +1084,11 @@ export class Battle {
         this.singleWall=!this.singleWall
         this.orders()
         break
+      case 'relock':
+        if(this.mode!=='phase')return
+        this.phaseFrom=this.aim=this.phaseRisk=null
+        this.orders()
+        return
       case 'confirm':
         if(this.mapDrag)return
         if(this.mode==='unload')return this.disembark(this.aim||(this.pointer?w.from(this.pointer):null))
@@ -1113,6 +1148,7 @@ export class Battle {
   }
   setTarget(p){
     this.aim=p
+    if(this.mode==='phase')return this.targetPhase(p,true)
     const warning=this.strikePreview(p)
     if(warning){
       this.world.cam=project(p)
@@ -1120,9 +1156,40 @@ export class Battle {
     }else if(this.strikeWarning&&$('toast').textContent.startsWith('将误伤'))$('toast').hidden=true
     this.strikeWarning=warning
   }
+  targetPhase(p,preview){
+    if(!p)return this.toast('请在地图上选择区域')
+    const plan=phasePreview(this.g,this.player,p.x,p.y,this.phaseFrom)
+    const {x,y,from,units,losses,error}=plan
+    if(error){this.phaseRisk=null;this.toast(error);return sound('warn')}
+    const first=plan.kind==='chrono'&&!from
+    const risks=losses.filter(e=>allied(this.player,e.owner,this.g))
+    const enemy=plan.kind==='curtain'?units.filter(e=>!losses.includes(e)&&!allied(this.player,e.owner,this.g)):[]
+    const warning=[risks.length?'我军或队友损失 '+risks.length:'',enemy.length?'敌方受保护 '+enemy.length:''].filter(Boolean).join(' · ')
+    const key=[x,y,...risks.map(e=>e.id),-1,...enemy.map(e=>e.id)].join('/')
+    if(preview||!first&&warning&&this.phaseRisk!==key){
+      this.phaseRisk=key
+      this.aim={x,y}
+      this.toast((warning||('范围内 '+units.length+' 个目标'))+(first?' · 点锁定':' · 点施放确认'),3900)
+      if(warning)sound('warn')
+      return
+    }
+    if(first){
+      this.phaseFrom={x,y}
+      this.aim=this.phaseRisk=null
+      this.orders()
+      this.toast('已锁定源区 · 在已侦察区域选择落点')
+      return sound('select')
+    }
+    if(!this.issue({kind:'phase',x,y,...(from?{from}:{})}))return
+    this.aim=this.mode=this.phaseFrom=this.phaseRisk=null
+    this.lastHUD=-1
+    this.orders()
+    sound('order')
+  }
   cast(p){
     if(!p)return this.toast('轻点视野内的目标位置预览')
     const {x,y}=p,kind=this.mode
+    if(kind==='phase')return this.targetPhase(p,false)
     const ok=canSupport(this.g,this.player,kind,x,y)
     if(ok!==true){this.toast(ok);sound('warn');return}
     const pos=this.world.to(p)
@@ -1406,7 +1473,7 @@ export class Battle {
       return
     }
     if(code==='KeyZ'||code==='KeyC'||code==='KeyV'){
-      e.preventDefault();this.button('support',code==='KeyZ'?'drop':code==='KeyV'?'super':'barrage');return
+      e.preventDefault();this.button('support',code==='KeyZ'?'drop':code==='KeyV'?(e.shiftKey?'phase':'super'):'barrage');return
     }
     const action={KeyM:'chart',KeyJ:'locateFerry',KeyL:'load',KeyU:'unload',KeyH:this.selection.length===1&&this.selection[0].type==='mcv'?'expand':'locateMCV',Space:'base',KeyR:'beacon',KeyT:'rush',KeyQ:'all',KeyE:'attackMove',KeyP:'patrol',KeyX:'stop',KeyG:'guard',KeyB:'panel',Enter:'confirm'}[code]
     const targeting=this.place||SUPPORT[this.mode]||this.mode==='unload'
@@ -1862,6 +1929,10 @@ export class Battle {
         radio(friend?'capture':'lost',2)
         const held=g.mission?.supply?'已占站 · 本阶段余 $'+g.mission.supply.relayLeft+' · 支援每 5 秒 +2':'已占站 · 每 10 秒多收 $20，空投从零恢复需 150 秒'
         this.toast(friend?held:'敌军控制了中继站 · 选中部队后点抢站')
+        continue
+      }
+      if(e.kind==='curtain'||e.kind==='chronoIn'){
+        this.toast((mine?'我方':friend?'友军':'敌军')+(e.kind==='curtain'?'铁幕展开 · 12 秒':'超时空传送完成'))
         continue
       }
       if(e.kind==='super'){

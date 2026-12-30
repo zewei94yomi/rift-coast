@@ -3,6 +3,7 @@ import {DEFS} from './sim.js'
 const corps={sharpshooter:2,para:3,falcon:4,tankHunter:5,siegeGun:6,beamTower:7,
   saboteur:9,blastCar:11,radTrooper:12}
 export const portrait=(t,faction)=>{
+  if(t==='phaseLab')return '<i class="elite-portrait" style="background:url(assets/phase-'+(faction==='soviet'?'soviet':'allies')+'.webp) center/cover"></i>'
   if(t==='teslaTank')return '<i class="elite-portrait" style="background:url(assets/tesla.webp) center/cover"><em>苏联</em></i>'
   if(!MINIATURES.includes(t)){
     const country=DEFS[t].country
