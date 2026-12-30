@@ -401,6 +401,8 @@ test('LAN engineer restores a damaged building and a paid airborne team arrives 
   await advance(.2)
   for(const type of ['falcon','sharpshooter','siegeGun'])
     assert.equal(await host.send({kind:type==='siegeGun'?'build':'train',type}),false)
+  assert.match(canSupport(host.game,0,call.kind,call.x,call.y),/支援能量不足/)
+  await advance(150.2-host.game.time)
   search:for(let y=50;y<62;y++)for(let x=10;x<24;x++) {
     if(canSupport(host.game,0,call.kind,x,y)===true){call.x=x;call.y=y;break search}
   }

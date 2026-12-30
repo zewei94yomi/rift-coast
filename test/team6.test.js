@@ -124,12 +124,18 @@ for (const seed of [8,9,10])test('map '+seed+': two allied AIs independently tra
   advance(g,72)
   for (const e of ships)assert.equal(e.order,'guard')
   assert.equal(g.players[0].stats.lost+g.players[1].stats.lost,0)
-  // The second computer holds its support in reserve during the first
-  // friendly drop. Both computers use their own cooldowns from then on.
-  assert.equal(g.players.slice(2).filter(p=>p.charge<100).length,1)
+  // Even fleet openings must save the full cost; allies keep separate balances.
+  assert.deepEqual(g.players.slice(2).map(p=>p.charge),[44,44])
+  let firstSupport=false
   const landed=new Set(),torpedoes=new Set(),strikes=new Set()
   for (let frame=0;frame<20*230 && g.winner===null;frame++) {
     step(g)
+    if(!firstSupport&&g.strikes.some(a=>a.owner>=2&&a.kind!=='super')){
+      assert.ok(g.time>=120)
+      const before=Math.min(100,20+g.time/3)
+      assert.equal(g.players.slice(2).filter(p=>p.charge<before-1).length,1)
+      firstSupport=true
+    }
     if (frame%5)continue
     for(const e of g.events){
       if(!g.bots[e.owner])continue
@@ -138,6 +144,7 @@ for (const seed of [8,9,10])test('map '+seed+': two allied AIs independently tra
       if(e.kind==='bomb')strikes.add(e.owner)
     }
   }
+  assert.ok(firstSupport)
   for (const p of g.players.slice(2))assert.ok(p.stats.built>4 && p.stats.trained>5)
   assert.ok(landed.size>=1 && torpedoes.size>=1 && strikes.size>=1)
   assert.equal(g.winner,3)

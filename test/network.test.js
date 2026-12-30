@@ -213,9 +213,12 @@ test('both seats see the warning and landing, only the owner sees troops outside
   const drop={kind:'drop',x:20.5,y:57.5};
   assert.equal(await host.send(drop),false);
   assert.match(host.errors.at(-1),/能量/);
-  // At 1.5x the first two-tick snapshot past 20s is at 20.1s.
-  await advance(268);
-  await until(()=>host.game.players[0].charge===60.1,'未能累积支援能量');
+  // LAN runs 75ms of game time per tick. No early approval before 120s.
+  await advance(1598);
+  await until(()=>host.game.players[0].charge===59.95,'未能累积至最后一帧');
+  assert.equal(await host.send(drop),false);
+  await advance(2);
+  await until(()=>host.game.players[0].charge===60,'未能累积支援能量');
   assert.equal(await guest.send(drop),false);
   assert.match(guest.errors.at(-1),/视野/);
   assert.equal(await host.send({...drop,y:NaN}),false);
@@ -225,9 +228,9 @@ test('both seats see the warning and landing, only the owner sees troops outside
   assert.deepEqual(host.game.strikes,guest.game.strikes);
   const [warning]=guest.game.strikes;
   assert.equal(warning.owner,0);
-  assert.ok(Math.abs(warning.time-23.1)<.001);
+  assert.ok(Math.abs(warning.time-123)<.001);
   assert.deepEqual(guest.game.players[0],{});
-  assert.equal(host.game.players[0].charge,.25);
+  assert.equal(host.game.players[0].charge,.05);
   await advance(40);
   await until(()=>guest.game.strikes.length===0 && host.game.strikes.length===0,'预警未消失');
   assert.equal(host.game.entities.filter(e=>e.type==='tank').length,2);
@@ -241,11 +244,11 @@ test('both seats see the warning and landing, only the owner sees troops outside
   assert.ok(Math.abs(landing.time-warning.time)<.001);
 
   // The opposite seat can also follow the seven impacts through the fog.
-  await advance(226);
+  await advance(760);
   await until(()=>guest.game.players[1].charge>=80,'未能累积弹幕能量');
   assert.equal(await guest.send({kind:'barrage',x:54,y:19}),true);
   await advance(54);
-  await until(()=>host.game.time>=44 && guest.game.time>=44,'未收到弹幕结算');
+  await until(()=>host.game.time>=184 && guest.game.time>=184,'未收到弹幕结算');
   const impacts=seat=>new Map(seat.frames.flatMap(f=>f.events)
     .filter(e=>e.kind==='barrage').map(e=>[e.id,e]));
   const shells=impacts(host);

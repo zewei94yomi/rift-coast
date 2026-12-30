@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   BEACON_RADIUS, BEACON_SIGHT, SUPPORT, DEFS, defFor, barrageShells, canSupport, command,
-  createGame, createMap, step, visible, inSensorRange, spawn
+  createGame, createMap, step, visible, inSensorRange, spawn, updateBase
 } from '../public/sim.js'
 
 const wait=(g,seconds)=>{
@@ -39,17 +39,17 @@ test('a five-second capture pauses on contact and transfers sight, income and ch
   wait(g,2.5)
   assert.equal(b.contested,false)
   assert.equal(b.owner,0)
-  assert.equal(a.charge,48)
+  assert.equal(a.charge,68/3)
   assert.ok(g.events.some(e=>e.kind==='capture' && e.owner===0))
   halt(g,left,14,52)
   assert.equal(inSensorRange(g,0,b.x+BEACON_SIGHT,b.y),true)
   assert.equal(inSensorRange(g,0,b.x+BEACON_SIGHT+.1,b.y),false)
   wait(g,5)
   assert.deepEqual([a.money,z.money],[6000,6000])
-  assert.deepEqual([a.charge,z.charge],[54,53])
+  assert.deepEqual([a.charge,z.charge],[74/3,73/3])
   wait(g,5)
   assert.deepEqual([a.money,z.money],[6020,6000])
-  assert.deepEqual([a.charge,z.charge],[60,58])
+  assert.deepEqual([a.charge,z.charge],[80/3,26])
   halt(g,right,b.x+.5,bY)
   wait(g,5)
   assert.equal(b.owner,1)
@@ -58,7 +58,7 @@ test('a five-second capture pauses on contact and transfers sight, income and ch
   assert.equal(a.money,6020)
   wait(g,10)
   assert.equal(z.money,6020)
-  wait(g,90)
+  wait(g,220)
   assert.equal(a.charge,100)
   assert.equal(z.charge,100)
 })
@@ -167,7 +167,7 @@ test('support validates charge, sight, terrain, population and eligibility on sn
   const g=fresh(), p=g.players[0]
   const valid={kind:'drop',x:20.5,y:57.5}
   assert.match(command(g,0,valid),/能量/)
-  wait(g,20)
+  wait(g,120)
   assert.equal(p.charge,SUPPORT.drop.cost)
   const before=structuredClone(g)
   for(const [x,y] of [[58,16],[14,56],[Infinity,55],[NaN,55],[-2,1],[72,0],[undefined,4]]) {
@@ -188,7 +188,7 @@ test('support validates charge, sight, terrain, population and eligibility on sn
 for (const seed of [1,2,3]) test('map '+seed+' supports a timed centre drop onto separate passable tiles',()=>{
   const g=fresh(seed), p=g.players[0], map=createMap(seed)
   halt(g,unit(g,'scout'),35.5,35.5)
-  wait(g,18)
+  wait(g,101)
   const cost=SUPPORT.drop.cost, charge=p.charge
   const {x,y}=g.beacon
   const before=g.entities.length
@@ -212,19 +212,19 @@ for (const seed of [1,2,3]) test('map '+seed+' supports a timed centre drop onto
 test('construction obstructing the drop refunds its energy',()=>{
   const g=fresh(), p=g.players[0]
   issue(g,0,{kind:'build',type:'barracks'})
-  wait(g,20)
+  wait(g,120)
   const x=20,y=59
   issue(g,0,{kind:'drop',x,y})
   issue(g,0,{kind:'place',x,y})
   wait(g,SUPPORT.drop.delay)
-  assert.equal(p.charge,63)
+  assert.equal(p.charge,61)
   assert.ok(g.events.some(e=>e.kind==='dropBlocked'))
   assert.equal(g.entities.filter(e=>e.type==='tank').length,2)
 })
 
 test('seven shells land after public warning, retreating and friendly units survive',()=>{
   const g=fresh()
-  wait(g,40)
+  wait(g,180)
   const scout=unit(g,'scout',1)
   halt(g,scout,32.5,46.5)
   issue(g,1,{kind:'move',ids:[scout.id],x:46.5,y:46.5})
@@ -295,10 +295,16 @@ test('field promotions at three, eight and sixteen equal-value kills restore hea
 })
 
 test('all AI doctrines contest the station and use support, with a longer opening for beginners',()=>{
-  for(const [ai,raid,support] of [['easy',130,100],['normal',72,62],['hard',29,25]]) for(const seed of [1,2,3]){
+  for(const [ai,raid] of [['easy',130],['normal',72],['hard',29]]) for(const seed of [1,2,3]){
     const g=createGame({seed,ai,relay:true})
+    // An undefended base can fall before the new support cooldown expires.
+    if(ai==='hard'){
+      for(const x of [16.5,18.5,20.5])spawn(g,0,'turret',x,49.5)
+      spawn(g,0,'power',9,54)
+      updateBase(g)
+    }
     let shot, captured=false, assisted
-    for(let i=0;i<(raid+20)*20;i++){
+    for(let i=0;i<200*20&&g.winner===null;i++){
       step(g)
       for(const e of g.events){
         if (e.kind==='shot') shot??=e.time
@@ -307,6 +313,6 @@ test('all AI doctrines contest the station and use support, with a longer openin
       }
     }
     assert.ok(shot>=raid && shot<=raid+20,ai+' first shot at '+shot+' on map '+seed)
-    assert.ok(captured && assisted>=support,ai+' map '+seed)
+    assert.ok(captured && assisted>=103,ai+' map '+seed)
   }
 })

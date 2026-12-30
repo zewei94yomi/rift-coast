@@ -16,7 +16,7 @@ test('relay is absent by default, optional outside mandatory objectives',()=>{
     wait(g,320)
     assert.equal(g.beacon.disabled,true)
     assert.equal(g.beacon.owner,null)
-    assert.ok(Math.abs(g.players[0].charge-56)<1e-7)
+    assert.ok(Math.abs(g.players[0].charge-(20+16/3))<1e-7)
     assert.equal(createGame({seed,relay:true}).beacon.disabled,false)
     assert.equal(createGame({seed,control:true}).beacon.disabled,false)
   }

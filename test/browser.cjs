@@ -43,7 +43,27 @@ async function verifySupport(page,touch,press,at) {
   const energy=async()=>Number(await page.locator('#energy').textContent())
   const cost=touch?60:80
   await page.waitForFunction(()=>document.querySelector('#beacon small').textContent==='加速')
+  const kind=touch?'drop':'barrage'
+  await press('support',kind)
+  assert.equal(await placement.isVisible(),false,'a call before recharge must not activate placement')
+  // Run real simulation ticks instead of waiting well over a minute on the
+  // clock. Let the final seconds, placement and reinforcement run in real time.
+  const wait=await page.evaluate(async ({kind,cost})=>{
+    const {step}=await import('./sim.js')
+    const b=window.matchView(),g=b.g
+    b.hud()
+    const button=document.querySelector('#support [data-value="'+kind+'"]')
+    const timer=button.querySelector('small').textContent,boosted=button.classList.contains('boosted')
+    const remaining=Math.ceil((cost-b.me.charge)/.4-1e-8)
+    for(let i=0;i<(remaining-4)*20&&g.winner===null;i++)step(g)
+    b.hud()
+    return {timer,remaining,boosted,charge:b.me.charge}
+  },{kind,cost})
+  assert.equal(wait.timer,wait.remaining+'秒')
+  assert.ok(wait.boosted)
+  assert.ok(wait.remaining>60&&wait.charge<cost,'relay bonus must not bypass the longer recharge')
   await page.waitForFunction(n=>Number(document.querySelector('#energy').textContent)>=n,cost)
+  const before=touch?await page.evaluate(()=>window.matchView().mine.map(e=>e.id)):null
   if(touch){
     await press('support','drop')
     assert.match(await placement.textContent(),/装甲空投/)
@@ -71,7 +91,24 @@ async function verifySupport(page,touch,press,at) {
   }
   await placement.waitFor({state:'hidden'})
   await page.waitForFunction(n=>Number(document.querySelector('#energy').textContent)<n,cost)
-  if(touch)await page.waitForFunction(()=>document.querySelector('#pop').textContent==='11/90')
+  assert.ok(await energy()<10,'the full cost must come out of the shared reserve')
+  for(const action of ['drop','barrage']){
+    const timer=page.locator('#support [data-value="'+action+'"] small')
+    assert.ok(parseInt(await timer.textContent())>120,'both abilities need a fresh charge')
+  }
+  if(touch){
+    // Fighting at the relay can now cause losses before the first call.
+    // Check the actual reinforcements, independent of survivors.
+    await page.waitForFunction(ids=>window.matchView().mine.filter(e=>!ids.includes(e.id)).length===3,before)
+    const arrived=await page.evaluate(async ids=>{
+      const {population}=await import('./sim.js'),b=window.matchView()
+      b.hud()
+      return {types:b.mine.filter(e=>!ids.includes(e.id)).map(e=>e.type).sort(),
+        shown:document.querySelector('#pop').textContent,total:population(b.g,b.player)}
+    },before)
+    assert.deepEqual(arrived.types,['rifle','rifle','tank'])
+    assert.equal(arrived.shown,arrived.total+'/90')
+  }
   console.log('OK relay capture ·',touch?'touch drop preview, confirmation, reinforcements':'R, Z, cancel, C, mouse barrage')
 }
 
@@ -85,6 +122,10 @@ async function verify(browser, base, touch, width, height, seed) {
   // Compact layouts hide the text beside the action icons.
   const orders = ()=>page.locator('#orders').textContent()
 
+  await page.route('**/app.js',async route=>{
+    const response=await route.fetch()
+    await route.fulfill({response,body:await response.text()+'\nwindow.matchView=()=>battle;'})
+  })
   await page.goto(base)
   await press('full')
   await page.waitForFunction(()=>document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('#dialog').dataset.screen==='fullscreen')
@@ -103,6 +144,14 @@ async function verify(browser, base, touch, width, height, seed) {
   // The terrain loading indicator precedes the match HUD.
   await page.waitForSelector('#match #catalog button:visible')
   assert.equal(await page.locator('#control').isVisible(),touch)
+  const opening=await page.evaluate(()=>{
+    const b=window.matchView()
+    b.hud()
+    return {time:b.g.time,charge:b.me.charge,timers:['drop','barrage'].map(kind=>
+      document.querySelector('#support [data-value="'+kind+'"] small').textContent)}
+  })
+  assert.ok(Math.abs(opening.charge-20-opening.time/3)<1e-6)
+  assert.deepEqual(opening.timers,[120,180].map(n=>Math.ceil(n-opening.time-1e-8)+'秒'))
   if(browser.browserType()===chromium){
     await press('full')
     await page.waitForFunction(()=>document.fullscreenElement)
@@ -184,6 +233,10 @@ async function run(){
       const rect=id=>document.querySelector(id).getBoundingClientRect()
       const view=rect('#view')
       const blocks=['#radio','#toast','#orders','#quick'].map(rect)
+      for(const timer of document.querySelectorAll('#support [data-act=support]:not([hidden]) small')){
+        const t=timer.getBoundingClientRect(),button=timer.closest('button').getBoundingClientRect()
+        if(t.left<button.left||t.right>button.right||timer.scrollWidth>timer.clientWidth+1)return false
+      }
       const apart=(a,b)=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top
       return blocks.every((a,i)=>a.width>0&&a.height>0&&a.left>=view.left&&a.right<=view.right&&
         a.top>=view.top&&a.bottom<=view.bottom&&blocks.slice(i+1).every(b=>apart(a,b)))

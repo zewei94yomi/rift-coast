@@ -174,14 +174,14 @@ function shotEvent(e,g){
   const red=g.factions[e.owner]==='soviet',type=e.type,weapon=defFor(g,e.owner,type)
   const tip=muzzle(type,angle,red)
   const p=e.jump?{x:origin.x,y:origin.y-(DEFS[e.jumpFrom]?.kind==='building'?34:14)}:{x:origin.x+tip.x,y:origin.y+tip.y}
-  const end={x:d.x,y:d.y-(['fighter','falcon'].includes(e.targetType)?68:e.targetType==='heli'?55:DEFS[e.targetType]?.kind==='building'?34:14)}
+  const end={x:d.x,y:d.y-(['fighter','falcon'].includes(e.targetType)?68:e.targetType==='heli'?55:e.targetType==='wall'?22:DEFS[e.targetType]?.kind==='building'?34:14)}
   if(e.kind==='link')end.y=d.y+tip.y
   const discharge=red&&(type==='turret'||type==='commando')
   const light=['rifle','para','sharpshooter','scout','harvester','mcv'].includes(type)||!red&&['commando','bunker','cutter'].includes(type)
-  const arc=type==='arty'||type==='siegeGun'||red&&['mortar','cruiser','assault'].includes(type)?Math.min(150,Math.hypot(d.x-p.x,d.y-p.y)*.46):
+  const arc=type==='arty'||type==='siegeGun'||red&&['mortar','cruiser'].includes(type)?Math.min(150,Math.hypot(d.x-p.x,d.y-p.y)*.46):
     ['rocket','destroyer'].includes(type)||!red&&['aa','flak','fighter','falcon'].includes(type)||red&&type==='heli'?31:0
   const beam=!red&&(weapon.pierce||type==='heavy')
-  return {...e,discharge,red,p,end,light,arc,beam,flame:!!weapon.cone,pierce:weapon.pierce||0,
+  return {...e,discharge,red,p,end,light,arc,beam,flame:!!weapon.cone,pierce:e.targetType==='wall'?0:weapon.pierce||0,
     salvo:type==='arty'&&red,flight:weapon.cone?.38:beam?.22:light?.11:arc>42?.39:arc?.285:.185}
 }
 function opticalPulse(c,e,t,low){
@@ -980,6 +980,26 @@ export class World {
   }
   fieldOrders(b,show,forceHover){
     const c=this.c,g=b.g,z=this.zoom,v=this.view
+    const marker=b.fireBarrier
+    if(marker&&b.selected.has(marker.source)&&this.drawn.some(e=>e.id===marker.target)){
+      const wall=this.drawn.find(e=>e.id===marker.id)
+      const gun=this.drawn.find(e=>e.id===marker.source)
+      if(wall){
+        const p=project(wall)
+        c.save()
+        if(gun){
+          const a=project(gun)
+          c.setLineDash([5/z,4/z])
+          line(c,a.x,a.y-16,p.x,p.y-22,'#ffcf73c0',1.5/z)
+          c.setLineDash([])
+        }
+        diamond(c,p.x,p.y-18,1.08)
+        c.fillStyle='#ffba4128';c.fill()
+        c.strokeStyle='#271905cc';c.lineWidth=4/z;c.stroke()
+        c.strokeStyle='#ffd175';c.lineWidth=1.8/z;c.stroke()
+        c.restore()
+      }
+    }
     const engineer=b.selected.size&&g.entities.some(e=>e.type==='engineer'&&b.selected.has(e.id))
     const demolish=b.mode==='demolish'||b.ctrlHeld&&b.selected.size
     const aiming=b.pointer&&!b.place&&(!b.mode||b.mode==='demolish')

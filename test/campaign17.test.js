@@ -145,7 +145,7 @@ test('station income runs out before the first dispatch even under unopposed occ
     assert.equal(p.money,s.opening+s.relayCap,id)
     p.charge=0
     play(g,5)
-    assert.equal(p.charge,6)
+    assert.equal(p.charge,2)
     assert.equal(p.money,s.opening+s.relayCap)
   }
 })

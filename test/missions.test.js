@@ -95,8 +95,10 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
       }
       if(difficulty!=='easy'&&!m.usedAid){
         if(id==='ardennes'&&m.lastWatch&&g.entities.some(e=>e.id===m.depot&&e.hp<DEFS[e.type].hp*.45))callReserves(g)
+        // Moscow's first free drop now arrives after the opening waves.
+        // Deploy the winter reserve as the first column comes into sight.
         if(id==='britain'&&m.lastWatch||id==='minsk'&&g.time>28||id==='alamein'&&m.triggered.flank||id==='rhine'&&m.operation||
-           id==='moscow'&&g.time>45||id==='berlin'&&m.stage===5||id==='normandy'&&m.stage===5||
+           id==='moscow'&&g.time>16||id==='berlin'&&m.stage===5||id==='normandy'&&m.stage===5||
            id==='dunkirk'&&m.stage===1){
           assert.equal(callReserves(g),true)
           if(id==='dunkirk'){
@@ -124,9 +126,9 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
         if((difficulty!=='easy'&&supplyPush)||(id==='kursk'&&difficulty==='hard')){
           const player=g.players[0]
           if(!m.supply.restricted&&!player.unitQueue.length&&id!=='moscow')command(g,0,{kind:'train',type:'rocket'})
-          // Reinforce the split infantry on Berlin's hard route instead
-          // of waiting until both approaches have fallen to spend charge.
-          const keepCharge=id==='moscow'||id==='berlin'&&difficulty!=='hard'||id==='normandy'&&m.stage<3
+          // For Berlin, save up for artillery unless two streets need
+          // simultaneous reinforcements on the hard split route.
+          const keepCharge=id==='moscow'||id==='berlin'&&(difficulty!=='hard'||!route)||id==='normandy'&&m.stage<3
           if(player.charge>=60&&army(g).length<22&&!keepCharge){
             const near=army(g).sort((a,b)=>Math.hypot(a.x-m.marker.x,a.y-m.marker.y)-Math.hypot(b.x-m.marker.x,b.y-m.marker.y))[0]
             command(g,0,{kind:'drop',x:near.x,y:near.y})
@@ -224,6 +226,10 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
           if(hq.hp<2950&&!hq.repairing)command(g,0,{kind:'repair',ids:[hq.id]})
           if(m.triggered.snow)send(g,army(g).slice(-4),m.marker)
           else send(g,army(g),{x:18,y:149})
+        }
+        else if(id==='berlin'&&m.stage===5&&difficulty!=='easy'&&g.time-m.since<15){
+          // Rally the two columns before crossing into the turret arcs.
+          send(g,army(g),{x:106,y:57})
         }
         else if(id==='berlin'&&m.stage===5){
           if(g.players[0].charge>=80)command(g,0,{kind:'barrage',x:145,y:27})
@@ -359,16 +365,25 @@ test('a radio choice does not suspend the loss condition on the port',()=>{
   assert.match(m.reason,/码头/)
 })
 
+function sightedFormation(){
+  const g=createMission('berlin','normal'),m=g.mission
+  // First hostile barrage now needs 60 more points. Test the warning
+  // after the actual cooldown has elapsed with an observer on station.
+  assert.equal(g.players[1].charge,20)
+  advance(g,175)
+  assert.ok(g.players[1].charge<80)
+  const units=Array.from({length:9},(_,i)=>spawn(g,0,'tank',40+i%3,60+Math.floor(i/3)))
+  const scout=spawn(g,1,'scout',53,61)
+  assert.equal(command(g,0,{kind:'stop',ids:units.map(e=>e.id)}),true)
+  for(let n=0;n<200&&!m.sight;n++)advance(g,.05)
+  assert.ok(m.sight&&m.markers.some(p=>p.threat)&&!g.strikes.length)
+  assert.ok(g.players[1].charge>=80&&m.sight.time-g.time>5)
+  return {g,m,units,scout}
+}
+
 test('the observer warns before firing, loses sight of moving troops and spends real support on static groups',()=>{
   for(const dodge of [false,true]){
-    const g=createMission('berlin','normal'),m=g.mission
-    advance(g,41)
-    const units=Array.from({length:9},(_,i)=>spawn(g,0,'tank',40+i%3,60+Math.floor(i/3)))
-    const scout=spawn(g,1,'scout',53,61)
-    command(g,0,{kind:'stop',ids:units.map(e=>e.id)})
-    advance(g,2)
-    assert.ok(m.sight&&m.markers.some(p=>p.threat)&&!g.strikes.length)
-    assert.ok(m.sight.time-g.time>5)
+    const {g,m,units,scout}=sightedFormation()
     if(dodge)send(g,units,{x:20,y:61},'move')
     advance(g,9)
     assert.ok(!m.markers.some(p=>p.threat))
@@ -379,12 +394,7 @@ test('the observer warns before firing, loses sight of moving troops and spends 
 })
 
 test('a recorded target stays visible after the last observer is lost, but the barrage is cancelled',()=>{
-  const g=createMission('berlin','normal')
-  advance(g,41)
-  const units=Array.from({length:9},(_,i)=>spawn(g,0,'tank',40+i%3,60+Math.floor(i/3)))
-  const scout=spawn(g,1,'scout',53,61)
-  assert.equal(command(g,0,{kind:'stop',ids:units.map(e=>e.id)}),true)
-  advance(g,2)
+  const {g,scout}=sightedFormation()
   const point=g.mission.sight
   assert.ok(point&&inSensorRange(g,1,point.x,point.y))
   scout.hp=0

@@ -36,12 +36,15 @@ export function operateWatch(g,command,DEFS,inSensorRange){
   const rear=['moscow','alamein','stalingrad'].includes(m.id)?m.hq:
     m.id==='ardennes'?m.depot:m.id==='kursk'?m.depots[0]:m.id==='dunkirk'?m.port:m.id==='britain'?m.stations[0]:null
   const protectDepot=m.id==='ardennes'&&o.kind==='armor'
-  if(rear&&!(m.id==='alamein'&&o.kind==='pair')&&units.length>(protectDepot?6:13)&&!(m.id==='dunkirk'&&o.kind==='pair')){
+  // A small shore guard must remain even when the rest of the squad
+  // leaves to light the runway. Keep enough units for the relay itself.
+  const protectCoast=m.id==='britain'&&o.kind==='relay'
+  if(rear&&!(m.id==='alamein'&&o.kind==='pair')&&units.length>(protectDepot||protectCoast?6:13)&&!(m.id==='dunkirk'&&o.kind==='pair')){
     const base=g.entities.find(e=>e.id===rear)||g.entities.find(e=>e.id===m.hq)
     if(base.hp<DEFS[base.type].hp&&!base.repairing)command(g,0,{kind:'repair',ids:[base.id]})
     const sorted=units.slice().sort((a,b)=>Math.hypot(a.x-base.x,a.y-base.y)-Math.hypot(b.x-base.x,b.y-base.y))
     const escort=m.id==='kursk'&&o.kind==='convoy'
-    const guards=sorted.slice(0,protectDepot?Math.min(9,Math.ceil(units.length*.45)):escort?5:9)
+    const guards=sorted.slice(0,protectCoast?4:protectDepot?Math.min(9,Math.ceil(units.length*.45)):escort?5:9)
     if(m.id==='kursk'){
       const north=g.entities.find(e=>e.id===m.depots[1])
       if(north&&north.hp<DEFS[north.type].hp&&!north.repairing)command(g,0,{kind:'repair',ids:[north.id]})

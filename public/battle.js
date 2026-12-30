@@ -1,6 +1,6 @@
 import {observedEvent} from './vision.js'
 import {dressSupport} from './payloads.js'
-import {supportRate,secondsTo,supportTip,stationTip} from './support-clock.js'
+import {NORMAL_RATE,supportRate,secondsTo,supportTip,stationTip} from './support-clock.js'
 import {portrait} from './portraits.js'
 import {contact} from './contact.js'
 import {updateMission} from './missions.js'
@@ -602,7 +602,7 @@ export class Battle {
         const wait=secondsTo(d.cost,me.charge,rate),lifts=kind==='drop'?g.mission?.supply?.lifts:null
         const status=lock?(lock.includes('首令')?'首令后':'无架次'):wait?wait+'秒':lifts!=null?'余'+lifts+'次':'就绪'
         label(el.querySelector('small'),status)
-        el.classList.toggle('boosted',!lock&&rate>1&&!available)
+        el.classList.toggle('boosted',!lock&&rate>NORMAL_RATE&&!available)
         const title=lock||supportTip(d,me.charge,rate)+(lifts!=null?' · 余 '+lifts+' 架次':'')+(kind==='drop'?' (Z)':' (C)')
         if(el.title!==title)el.title=title
       }
@@ -917,7 +917,7 @@ export class Battle {
       }
 
       case 'energy':
-        this.toast('支援 '+Math.floor(this.me.charge)+'/100 · 空投 60，'+(this.country==='usa'?'机场伞降 70，':'')+'弹幕 80，共用这笔点数。用掉后自动恢复。',4000)
+        this.toast('支援 '+Math.floor(this.me.charge)+'/100 · 空投 60，'+(this.country==='usa'?'机场伞降 70，':'')+'弹幕 80，共用点数。'+(supportRate(this.g.beacon,this.side)>NORMAL_RATE?'控站每 5 秒恢复 2 点。':'每 3 秒恢复 1 点。'),4000)
         break
       case 'dockyard':{
         if(this.land)return this.toast('本图仅限陆空作战')
@@ -1203,6 +1203,11 @@ export class Battle {
       else if(units.some(u=>u.type==='harvester')&&(target?.type==='refinery'||(this.world.fog?.ores??this.g.ores).some(o=>o.amount>0&&dist(o,p)<1.25)||this.pillars.some(o=>dist(o,p)<1.16)))kind='harvest'
       else if(building(units[0]))kind='rally'
       else kind='move'
+    }
+    if(target?.type==='wall'&&(kind==='attack'||kind==='forceAttack')&&
+      units.some(u=>DEFS[u.type].infantry)&&!units.some(u=>acceptsTarget(u,target,this.g))){
+      sound('warn')
+      return this.toast('步兵无法攻击围墙 · 请调动坦克或火炮')
     }
     if(kind==='harvest'&&target?.type==='refinery')p={x:target.x,y:target.y}
     if(this.issue({kind,ids:units.map(u=>u.id),...p,target:target?.id})){
@@ -1855,7 +1860,7 @@ export class Battle {
       const mine=e.owner===this.player,friend=e.kind==='capture'?e.owner===this.side:allied(e.owner,this.player,g)
       if(e.kind==='capture'){
         radio(friend?'capture':'lost',2)
-        const held=g.mission?.supply?'已占站 · 本阶段余 $'+g.mission.supply.relayLeft+' · 支援每秒 +1.2':'已占站 · 每 10 秒多收 $20，空投从零恢复需 50 秒'
+        const held=g.mission?.supply?'已占站 · 本阶段余 $'+g.mission.supply.relayLeft+' · 支援每 5 秒 +2':'已占站 · 每 10 秒多收 $20，空投从零恢复需 150 秒'
         this.toast(friend?held:'敌军控制了中继站 · 选中部队后点抢站')
         continue
       }
