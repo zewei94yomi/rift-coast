@@ -17,7 +17,7 @@ function size(name){
 
 test('all baked poses and cast shadows are inside phone-safe texture bounds',()=>{
   const poses=new Set()
-  assert.equal(sheets.length,19)
+  assert.equal(sheets.length,20)
   for(const name of sheets){
     const [width,height]=size(name.replace('.json','.webp'))
     assert.ok(width<=4096&&height<=4096,name)

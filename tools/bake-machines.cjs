@@ -292,9 +292,65 @@ async function icons(){
   await sharp(pixels).webp({quality:94,alphaQuality:100,smartSubsample:true,effort:5})
     .toFile(path.join(assets,'miniatures.webp'))
 }
+// Separate portraits let existing saved icon indices remain stable. Render
+// the actual mesh under a backlit sky with the laboratory running at charge.
+async function phaseCards(){
+  for(const faction of ['allies','soviet']){
+    const red=faction==='soviet',team=red?'#ef5540':'#28c8db'
+    const out=createCanvas(320,320),c=out.getContext('2d')
+    let seed=red?683:7721
+    const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+    const sky=c.createLinearGradient(0,0,46,320)
+    const palette=red?['#251623','#801e24','#ef6431','#ffda86','#3a1718','#160c18']:
+      ['#060b32','#19446d','#50b2e3','#f7f4d8','#172436','#101629']
+    for(const [i,t] of [0,.23,.42,.55,.82,1].entries())sky.addColorStop(t,palette[i])
+    c.fillStyle=sky;c.fillRect(0,0,320,320)
+    for(let i=0;i<350;i++){
+      const x=random()*380-30,y=random()*210
+      c.fillStyle=i%2?'#250e281f':'#ededff0f'
+      c.beginPath();c.ellipse(x,y,random()*54+12,random()*12+2,red?.19:-.3,0,2*Math.PI);c.fill()
+    }
+    // Rim-lit dust, high clouds, flecks lifted by the field.
+    for(let i=0;i<10000;i++){
+      c.fillStyle=i%2?'#ffe3c53c':'#06152a48'
+      c.fillRect(random()*320,random()*320,random()*2,random()*1.8)
+    }
+    c.save()
+    c.globalCompositeOperation='lighter'
+    const light=c.createRadialGradient(164,103,6,164,103,151)
+    light.addColorStop(0,'#fee8bb')
+    light.addColorStop(.34,red?'#ec3312ac':'#007cfaad')
+    light.addColorStop(1,'#26081200')
+    c.fillStyle=light;c.fillRect(0,0,320,320)
+    for(let i=0;i<32;i++){
+      const a=random()*Math.PI*2, r=random()*128+58
+      const y=102+Math.sin(a)*r,x=160+Math.cos(a)*r
+      c.beginPath();c.moveTo(x,y)
+      c.lineTo(x+Math.cos(a)*23,y+Math.sin(a)*23)
+      c.strokeStyle=i%5?'#fee3cf2b':'#e1ffffff'
+      c.lineWidth=random()*1.9;c.stroke()
+    }
+    c.restore()
+    c.translate(160,121)
+    c.rotate(red?.077:-.115)
+    drawIcon(c,'phaseLab',-209,-112,418,362,team,faction,true)
+    c.setTransform(1,0,0,1,0,0)
+    const vignette=c.createRadialGradient(160,106,56,160,106,206)
+    vignette.addColorStop(0,'#06132100')
+    vignette.addColorStop(1,'#040817ac')
+    c.fillStyle=vignette;c.fillRect(0,0,320,320)
+    for(let i=0;i<130;i++){
+      const x=random()*320,y=random()*260
+      c.fillStyle=red?'#ffac609a':'#b8fcff96'
+      c.fillRect(x,y,1.1,random()*3)
+    }
+    await sharp(out.toBuffer('image/png')).webp({quality:91,effort:5}).toFile(path.join(assets,'phase-'+faction+'.webp'))
+  }
+}
+
 async function main(){
   const packs=['','-team','-mirror','-team-allies','-mirror-allies','-violet','-violet-allies'].flatMap(s=>[s,s+'-extra'])
-  packs.push('-tesla','-fleet','-team-fleet','-mirror-fleet','-violet-fleet')
+  packs.push('-phase','-tesla','-fleet','-team-fleet','-mirror-fleet','-violet-fleet')
   const selected=process.argv[2]
   if(selected==='--sheet')return comparison()
   if(selected==='--ships')return navalSheet()
@@ -303,7 +359,7 @@ async function main(){
     return
   }
   if(selected&&!['--field','--fleet'].includes(selected))assert(packs.some(s=>'machines'+s===selected),'Unknown atlas name')
-  if(selected!=='machines-tesla')await icons()
+  if(!['machines-phase','machines-tesla'].includes(selected))await icons()
   for(const group of packs){
     if(selected==='--field' && group.endsWith('-fleet'))continue
     if(selected==='--fleet' && !group.endsWith('-fleet'))continue
@@ -311,6 +367,7 @@ async function main(){
     console.log('machines'+group)
     await build(group)
     if(group==='-tesla')await inductorCard()
+    if(group==='-phase')await phaseCards()
   }
   if(selected==='--fleet')await navalSheet()
 }

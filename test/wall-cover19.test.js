@@ -125,7 +125,7 @@ test('direct fire follows the segment, including team cover and snapshots withou
   assert.deepEqual(fire('tank',0,[[26.5,46.5],section],true),[0,0,73])
   assert.deepEqual(fire('tank',0,[[25.5,47.5]]),[73,0])
   assert.deepEqual(fire('tank',0,[[22.5,46.5],[29.5,46.5]]),[73,0,0])
-  assert.deepEqual(fire('tank',0,[[...section,0]]),[73,0])
+  assert.deepEqual(fire('tank',0,[[...section,0]]),[0,0])
   const g=createGame({ai:false,mode:'coop'})
   const u=spawn(g,1,'tank',28.5,46.5),b=spawn(g,0,'power',23,46)
   const w=spawn(g,2,'wall',25.5,46.5)

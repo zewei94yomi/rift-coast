@@ -1,3 +1,5 @@
+import {reactor} from './phase-effects.js'
+
 // Rift Coast. Orthographic miniatures are baked once per pose. One ground tile
 // measures 40 model units on each side, projecting to an 80 × 40 diamond.
 export const MINIATURES = ['hq','power','barracks','refinery','factory','turret','radar','airfield',
@@ -6,7 +8,7 @@ export const MINIATURES = ['hq','power','barracks','refinery','factory','turret'
   'commando','mcv','assault','aa','fighter','cutter','destroyer','cruiser',
   'transport','submarine','carrier']
 const TAU = Math.PI * 2
-const SIZE = { beamTower:1, siegeGun:2, shipyard:3, lab:2, superweapon:3, flak:1, bunker:1, depot:2, relay: 1.5, hq: 4, refinery: 3, factory: 3, airfield: 3, power: 2, barracks: 2, radar: 2, turret: 1, wall: 1 }
+const SIZE = { phaseLab:3, beamTower:1, siegeGun:2, shipyard:3, lab:2, superweapon:3, flak:1, bunker:1, depot:2, relay: 1.5, hq: 4, refinery: 3, factory: 3, airfield: 3, power: 2, barracks: 2, radar: 2, turret: 1, wall: 1 }
 const black = 0x121a1f, rubber = 0x292e31, dark = 0x414847, steel = 0x6a746f
 const grey = 0x9da299, zinc = 0xbcbfae, ivory = 0xeee9d9, sand = 0xb7b199
 const gold = 0xeba330, glass = 0x153c52, sky = 0x66e3ff, red = 0xff5028
@@ -3864,6 +3866,122 @@ function launchWorks(m,t){
     m.drum(0,0,111,3.71,1.28,brass,3.04)
   }
 }
+// The two installations share a reinforced foundation. The alliance gate
+// is a standing split torus; the eastern inductor holds a suspended anode
+// between two banks of individually wound magnetic poles.
+function phaseLab(m,t){
+  const alloy=m.red?basalt:marine, trim=m.red?brass:ice
+  m.box(0,0,5,97,97,11,alloy,12,3,trim)
+  m.box(0,0,16,88,88,4,t,12,1)
+  m.drum(0,0,20,43,4,black,42,panel)
+  for(let i=0;i<4;i++){
+    m.turn(i*TAU/4)
+    m.box(40,40,5,24,24,20,alloy,3,3)
+    m.box(40,40,21,20,20,5,t,3,1,trim)
+    fan(m,40,40,26,6.5)
+    if(i<2)beacon(m,47,47,26)
+    m.box(45,0,6,14,40,12,dark,3,1)
+    hazard(m,52,0,8,28,5)
+    vents(m,44,0,18,10,25)
+    for(const side of [-1,1]){
+      m.box(47,21*side,6,13,9,15,alloy,2,1,trim)
+      m.box(53,21*side,10,1,5,6,t)
+      m.rod(38,21*side,21,24,19*side,32,2.6,trim)
+    }
+  }
+  m.turn(0)
+  if(m.red){
+    m.drum(0,0,24,32,13,basalt,26,steel,12)
+    m.drum(0,0,37,25,4,black,24,red)
+    m.drum(0,0,41,20,25,brass,15)
+    for(let k=0;k<4;k++){
+      m.drum(0,0,41+6*k,21-k,4,basalt,19-k,buff,12)
+      m.drum(0,0,45+6*k,17-k,2,glow+0xf85827)
+    }
+    // Heat-shield petals around the armature.
+    for(let i=0;i<8;i++){
+      m.turn((i+.5)*TAU/8)
+      m.box(33,0,24,16,13,10,t,2,2)
+      m.rod(34,0,32,23,0,53,6,basalt,6)
+      m.rod(37,0,32,26,0,53,2.2,brass)
+      m.box(24,0,52,10,10,6,grey,2,1)
+      m.box(24,0,58,7,6,1.3,glow+red,1)
+    }
+    m.turn(0)
+    // Red-hot segmented sphere, a tall spindle, and a riveted equatorial collar.
+    for(let j=-4;j<4;j++){
+      const a=j*Math.PI/8,b=(j+1)*Math.PI/8
+      m.drum(0,0,90+24*Math.sin(a),Math.max(1,22*Math.cos(a)),
+        24*(Math.sin(b)-Math.sin(a)),j%2?0xb1261a:0xe1401e,Math.max(1,22*Math.cos(b)),null,24)
+    }
+    m.drum(0,0,85,23,8,black,23,steel,20)
+    m.drum(0,0,87,23.6,3,glow+0xff7420,23.6,brass,20)
+    for(let i=0;i<10;i++){
+      m.turn((i+.5)*TAU/10)
+      m.rod(9,0,113,19,0,104,1.08,brass,6)
+      m.rod(19,0,104,22,0,94,1.1,brass,6)
+      m.rod(22,0,85,18,0,75,1.1,brass,6)
+      m.rod(18,0,75,10,0,68,1,brass,6)
+      m.box(23,0,83,3,4,12,basalt,.4)
+      m.box(24.5,0,87,1,2,4,glow+0xffc065,.25)
+    }
+    m.turn(0)
+    m.drum(0,0,111,11,6,basalt,8,steel)
+    m.drum(0,0,117,6,17,brass,1.6)
+    beacon(m,0,0,133)
+    for(let side=0;side<2;side++){
+      m.turn(-TAU/8+side*Math.PI)
+      m.box(46,0,22,20,28,20,basalt,4,2)
+      m.box(46,0,42,17,21,8,t,2)
+      m.drum(46,0,50,7,34,rubber,6)
+      for(let j=0;j<5;j++)m.drum(46,0,50+j*6,9,3.4,brass,9,buff)
+      m.drum(46,0,80,10,5,t,9,steel)
+      m.rod(46,0,84,39,0,99,4.5,brass)
+      m.rod(39,0,99,36,0,99,3.1,glow+0xffca74)
+      for(const s of [-1,1])m.rod(48,s*10,37,48,s*6,75,1.6,grey)
+    }
+  }else{
+    for(const side of [-1,1]){
+      m.turn(-TAU/8)
+      m.box(38*side,0,21,30,36,14,steelBlue,6,2)
+      m.box(38*side,0,35,26,32,7,t,4,2)
+      for(const s of [-1,1]){
+        m.rod(44*side,11*s,40,35*side,6*s,80,4.8,panel,6)
+        m.rod(45*side,s*12,43,38*side,s*8,79,2.6,ice)
+      }
+      m.turn(side===1?0:Math.PI/2)
+      m.box(29,18,12,24,28,19,marine,5,2)
+      visor(m,29,18,30,20,24,6,t)
+      vents(m,29,18,45,12,16)
+    }
+    m.turn(-TAU/8)
+    m.drum(0,0,24,19,14,marine,13)
+    m.drum(0,0,38,14,6,glow+sky,12)
+    // Segmented, stepped hoop. Each plate has an emissive inlay and
+    // visible fasteners on both sides of the bearing.
+    const torus=(a,r,d)=>[33*Math.cos(a)*r,d,86+45*Math.sin(a)*r]
+    for(let j=0;j<28;j++){
+      const a=j*TAU/28,b=(j+1)*TAU/28
+      m.rod(...torus(a,1,0),...torus(b,1,0),9.1,marine,8)
+      m.rod(...torus(a,.83,2),...torus(b,.83,2),2.8,glow+sky)
+      m.rod(...torus(a+.01,1,6),...torus(b-.01,1,6),5,j%7<2?t:ice,6)
+      m.rod(...torus(a,1.14,4),...torus(b,1.14,4),1.7,panel)
+      if(j%2===0)m.rod(...torus(a,1,10),...torus(a,1,12),1.5,glow+0xeaffff,6)
+    }
+    for(const side of [-1,1]){
+      m.box(34*side,0,75,14,27,23,steelBlue,3,2)
+      m.box(34*side,0,80,15,28,11,t,2)
+      m.box(34*side,14,83,10,2,5,glow+sky,1)
+      m.rod(37*side,0,92,40*side,0,109,2.4,ivory)
+      beacon(m,40*side,0,109)
+    }
+    m.box(0,0,20,38,48,10,ice,4,1)
+    m.box(0,0,30,35,44,8,t,4,3)
+    vents(m,0,13,38,15,10)
+  }
+  m.turn(0)
+}
+
 const landmarks={hq:commandGates,radar:radarGallery,superweapon:launchWorks,
   barracks:regimentalCrest,power:switchgear,refinery:cargoHopper,factory:assemblyRig,
   depot:workshop,airfield:apron,lab:induction,bunker:trenches}
@@ -3876,7 +3994,7 @@ const models = {
   blastCar:breach,teslaTank,
   siegeGun:siegeBase,siegeBarrel,falcon,beamTower,
   transport,submarine,carrier,
-  shipyard:dock,lab,superweapon:strategic,flak,bunker:fort,bunkerGun:fortGun,depot:service,
+  shipyard:dock,lab,phaseLab,superweapon:strategic,flak,bunker:fort,bunkerGun:fortGun,depot:service,
   mortar:crew('mortar'),heavy:crew('heavy'),commando:crew('commando'),
   mcv:fieldCar,mcvGun:fieldGun,assault:(m,t)=>tracked(m,t,true,true),assaultGun:lance,
   aa:(m,t)=>scout(m,t,true),aaGun:mobileFlak,fighter,arrayPanel,
@@ -3927,6 +4045,7 @@ const defaultFaction=color=>color==='#ef5540'?'soviet':'allies'
 const expansion=new Set(MINIATURES.slice(16,32).flatMap(type=>mounts[type]?[type,mounts[type]]:[type]))
 const packFor=(color,faction,type='')=>{
   const skin=color==='#c68bff'?'-violet':color==='#5ee24b'?'-team':faction!==defaultFaction(color)?'-mirror':''
+  if(type==='phaseLab')return '-phase'
   if(type==='teslaTank')return '-tesla'
   if(fleet.has(type))return skin+'-fleet'
   return skin+(skin&&faction==='allies'?'-allies':'')+(expansion.has(type)?'-extra':'')
@@ -3936,7 +4055,7 @@ const finishes=['#28c8db','#ef5540','#5ee24b','#c68bff']
 const guides=new Map(),repainted=new Map()
 let paintPixels=0,canSample=true
 export function prepareModels(colors,factions){
-  const used=new Set(['','-extra'])
+  const used=new Set(['','-extra','-phase'])
   const add=(color,faction)=>{
     const pack=packFor(color,faction)
     used.add(pack)
@@ -4431,6 +4550,7 @@ export function drawEntity(ctx,e,t=0,color='#28c8db',lowDetail=false,faction,sky
     ctx.translate(0,-bounce)
   }
   render(ctx,s,type,e.offline?0:time,color,false,lowDetail||type==='teslaTank'&&(sky?.lean||e.disabledUntil>t),faction)
+  if(type==='phaseLab'&&!e.offline&&!(e.disabledUntil>t))reactor(ctx,time,faction==='soviet',e.chargeRatio,lowDetail||e.staticField)
   if(type==='superweapon'&&!lowDetail&&!e.offline&&!(e.disabledUntil>t)){
     chargeLights(ctx,time,faction,e.chargeRatio)
   }
@@ -4473,6 +4593,7 @@ export function drawIcon(ctx,type,x,y,w,h,color='#28c8db',faction=defaultFaction
   ctx.imageSmoothingEnabled=true
   ctx.imageSmoothingQuality='high'
   render(ctx,s,type,1.7,color,true,false,faction)
+  if(type==='phaseLab')reactor(ctx,1.7,faction==='soviet',1)
   if(gun)frameImage(ctx,gun)
   ctx.restore()
 }

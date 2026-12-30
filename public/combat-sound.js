@@ -26,7 +26,11 @@ const cues={
   tesla:    [ .59, .86,.100,2],
   arc:      [ .38, .71,.093,1],
   flame:    [ .57, .69,.183,1],
-  sonar:    [ .81, .54,.255,1]
+  sonar:    [ .81, .54,.255,1],
+  chronoOut:[1.68, .98,.18,3],
+  chronoIn: [1.94,1.04,.18,3],
+  curtain:  [2.13,1.12,.25,3],
+  deflect:  [ .49, .68,.102,2]
 }
 
 function bake(ctx,key){
@@ -218,6 +222,50 @@ function bake(ctx,key){
       noise(.036,.06,.114,416,3087,.35)
       ring(.028,.22,181,67,.21,.021,.38)
       fragments(.015,.38,19,false)
+      break
+    case 'chronoOut':
+      // Pressure falls away, then the rising charge shears off.
+      noise(0,.21,.19,90,1240,.41)
+      ring(0,.41,47,423,.41,.29,.5)
+      ring(.014,.375,392,1596,.17,.26,.3)
+      noise(.044,.23,.05,1390,6520,.26)
+      pressure(.36,.56,1.03)
+      ring(.365,.84,919,88,.21,.004,.17)
+      noise(.391,.065,.29,315,3100,.13)
+      break
+    case 'chronoIn':
+      // A bright collapsing glass transient, then the hull settles back.
+      noise(0,.015,.17,298,4830,.29)
+      ring(0,.47,1810,104,.21,.027,.53)
+      ring(.021,.63,599,38,.35,.043,.48)
+      pressure(.09,.74,1.24)
+      for(const f of [.18,.26,.39,.48,.57]){
+        const pitch=830+rand()*1830
+        ring(f,.41,pitch,pitch*.64,.093,.008,.24)
+        noise(f,.004,.012,640,8200,.24)
+      }
+      noise(.18,.11,.37,50,467,.27)
+      break
+    case 'deflect':
+      noise(0,.001,.021,675,8920,.28)
+      ring(.001,.25,2678,2480,.22)
+      ring(.002,.37,847,809,.31)
+      ring(.03,.25,561,217,.19)
+      break
+    case 'curtain':
+      // Steel shutters close in staggered banks with a heavy induction thump.
+      pressure(0,.86,1.3)
+      ring(.004,.68,518,93,.26,.004,.38)
+      noise(.012,.084,.27,450,2283,.19)
+      for(const t of [.065,.147,.226]){
+        noise(t,.001,.019,480,7020,.43)
+        ring(t,.65,804,732,.16)
+        ring(t,.83,359,322,.24)
+        ring(t,.45,142,83,.39)
+      }
+      ring(.173,1.43,89,58,.37,.023,.41)
+      noise(.27,.041,.41,71,344,.29)
+      noise(.31,.088,.25,1600,6597,.09)
       break
     case 'sonar':
       noise(.002,.008,.094,130,1302,.29)

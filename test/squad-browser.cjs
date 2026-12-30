@@ -40,6 +40,11 @@ async function main(){
    const host=await client(browser,1366,768,false),friends=[host]
    await host.p.goto(base)
    await host.press('lan');await host.press('create');await host.lobby('empty')
+   const funds=host.p.locator('#roomStartFunds'),forces=host.p.locator('#roomStartForces')
+   assert.equal(await funds.inputValue(),'medium')
+   assert.equal(await forces.inputValue(),'medium')
+   await funds.selectOption('high')
+   await forces.selectOption('low')
    await host.press('opening','fleet')
    await host.press('preset','duo')
    await host.p.waitForFunction(()=>window.readRoom().bots.filter(Boolean).length===2)
@@ -60,6 +65,9 @@ async function main(){
      friends.push(c)
      await c.p.goto(url);await c.press('join')
      await c.lobby('guest')
+     assert.equal(await c.p.locator('[data-opening]:disabled').count(),2)
+     assert.equal(await c.p.inputValue('#roomStartFunds'),'high')
+     assert.equal(await c.p.inputValue('#roomStartForces'),'low')
      await c.select(friends.length-1,'faction','allies')
      const id=friends.length-1, country=['usa','france','korea','uk'][id]
      assert.equal(await c.p.locator('[data-slot=country]:enabled').count(),1)
@@ -69,6 +77,9 @@ async function main(){
      assert.ok(await host.p.locator('[data-slot=country][data-seat="'+id+'"]').isDisabled())
      if(w===844)await host.lobby('ready')
    }
+   await funds.selectOption('medium')
+   await forces.selectOption('medium')
+   for(const c of friends)await c.p.waitForFunction(()=>['#roomStartFunds','#roomStartForces'].every(id=>document.querySelector(id)?.value==='medium'))
    await friends[3].select(3,'team','0')
    await host.select(2,'team','1')
    await host.p.locator('#warMap').selectOption('10')

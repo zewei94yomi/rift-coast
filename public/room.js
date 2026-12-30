@@ -1,6 +1,6 @@
 import {icon} from './icons.js'
 import {sizeFor,BATTLEFIELDS,armyCorners,maxPlayers,supportsFleet,isLand} from './map.js'
-import {landPresets} from './formations.js'
+import {landPresets,openingLevels} from './formations.js'
 import {COUNTRIES,countriesFor,countryOf} from './countries.js'
 import {teamColors,teamName} from './livery.js'
 import {preview} from './minimap.js'
@@ -52,10 +52,26 @@ function seatRow(room,i,color,corner){
     ${control}</div>`
 }
 
+// Native pickers provide a large touch surface. The concise summary remains
+// visible to guests and shows the exact budget and combat roster per base.
+function openingText(key,level,fleet){
+  const {label,funds,army,ships}=openingLevels[level]
+  const amount=key==='startFunds'?'$'+funds:fleet?army+'陆+'+ships+'舰':army+' 单位'
+  return label+' · '+amount
+}
+export function openingSettings({startFunds='medium',startForces='medium',fleetStart},scope,disabled=false){
+  const picker=(key,label,current)=>{
+    const choices=Object.keys(openingLevels).map(id=>option(id,openingText(key,id,fleetStart),current)).join('')
+    return `<label><span>${label}</span><b>${openingText(key,current,fleetStart)}</b>
+      <select id="${scope}${key==='startFunds'?'StartFunds':'StartForces'}" data-opening="${key}" aria-label="开局${label}" ${disabled?'disabled':''}>${choices}</select></label>`
+  }
+  return `<div class="opening-picker">${picker('startFunds','资金',startFunds)}${picker('startForces','部队',startForces)}</div>`
+}
+
 export function superSetting(room) {
   const host=room.player===(room.host??0)
   const state=room.superWeapons===false?'off':'on'
-  return `<div class="match-options"><select id="roomSuperWeapons" aria-label="超级武器" title="同时控制双方的闪电风暴和核弹，开局后锁定" ${host?'':'disabled'}>
+  return `<div class="match-options"><select id="roomSuperWeapons" aria-label="超级武器" title="闪电风暴、超时空传送、核弹和铁幕，开局后锁定" ${host?'':'disabled'}>
     ${option('on','超武 · 开',state)}${option('off','超武 · 关',state)}</select>
     <select id="roomRelay" aria-label="中继站" title="占领后支援加快 20%，每 10 秒 +$20" ${host?'':'disabled'}>
       ${option('off','中继站 · 关',room.relay?'on':'off')}${option('on','中继站 · 开',room.relay?'on':'off')}</select></div>`
@@ -153,6 +169,7 @@ export function warRoom(room,show){
 }
 
 export function slotChange(el){
+  if(el.dataset.opening)return {[el.dataset.opening]:el.value}
   if(el.id==='warMap')return {seed:Number(el.value)}
   if(el.id==='allBots')return {ai:el.value}
   if(el.id==='roomRelay')return {relay:el.value==='on'}

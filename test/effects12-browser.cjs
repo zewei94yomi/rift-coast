@@ -27,7 +27,7 @@ async function check(browser,base,red){
     await press('deploy')
     await p.waitForSelector('#catalog button')
     await p.waitForFunction(()=>window.currentMatch()?.g.time>.4)
-    assert.equal(await p.locator('#support .payload-art').count(),4)
+    assert.equal(await p.locator('#support .payload-art').count(),5)
     await p.evaluate(async()=>{
       const {project}=await import('./world.js')
       const {superFor,barrageShells}=await import('./sim.js')

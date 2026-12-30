@@ -597,3 +597,75 @@ test('relay follows the host, and a moving command centre and explored route sur
   assert.ok(!guest.game.chart.has(14,56))
   assert.equal(base().y,52)
 })
+
+test('host chooses budget and starting forces independently, all seats receive them and rematches preserve both',async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  const room=await host.create({mode:'custom'})
+  assert.deepEqual([room.startFunds,room.startForces],['medium','medium'])
+  await guest.join(room.code)
+  for(const key of ['startFunds','startForces']){
+    await assert.rejects(guest.configure({[key]:'high'}),/房主/)
+    await assert.rejects(host.configure({[key]:null,seed:11}),/开局/)
+    assert.equal(host.info.seed,8)
+  }
+  await Promise.all([host.configure({startFunds:'low'}),host.configure({startForces:'high',fleetStart:true})])
+  await until(()=>guest.info.startFunds==='low'&&guest.info.startForces==='high','客机未收到开局档位')
+  await host.start()
+  await until(()=>host.game?.time>0&&guest.game?.time>0,'未同步开局')
+  for(const c of [host,guest]){
+    const id=c.info.owner,start=c.frames[0]
+    assert.equal(start.players[id].money,3000)
+    assert.equal(start.startFunds,'low')
+    assert.equal(start.startForces,'high')
+    assert.equal(start.fleetStart,true)
+    assert.equal(start.entities.filter(e=>e.owner===id&&e.order).length,12+6+1)
+  }
+  await assert.rejects(host.configure({startFunds:'medium'}),/开局后/)
+  await guest.send({kind:'surrender'})
+  await until(()=>guest.game.winner===0,'未结算')
+  await host.start()
+  await until(()=>guest.info.round===2&&guest.game.winner===null,'未开始新一轮')
+  assert.deepEqual([guest.game.startFunds,guest.game.startForces],['low','high'])
+})
+
+test('cooperative creation validates starting strengths before allocating the room',async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  await assert.rejects(host.create({mode:'coop',startForces:['medium']}),/部队/)
+  await assert.rejects(host.create({mode:'coop',startFunds:6000}),/资金/)
+  const room=await host.create({mode:'coop',startFunds:'high',startForces:'low'})
+  await guest.join(room.code)
+  await host.start()
+  await until(()=>guest.game?.time>0,'未开始合作对局')
+  const start=guest.frames[0]
+  assert.equal(start.players[guest.info.owner].money,12000)
+  assert.equal(start.entities.filter(e=>e.owner===guest.info.owner&&e.order).length,4)
+  assert.deepEqual([start.startFunds,start.startForces],['high','low'])
+})
+
+test('LAN validates both chrono points and keeps phase weapons unavailable before construction',async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  await match(host,guest)
+  const call={kind:'phase',x:19,y:52}
+  const state=c=>[c.game.players[c.info.owner].phaseCharge,
+    c.game.entities.filter(e=>e.type!=='harvester').map(e=>[e.id,e.x,e.y,e.hp,e.phaseUntil,e.ironUntil])]
+  const before=[state(host),state(guest)]
+  for(const dest of [{x:-1},{x:host.game.size},{y:null},{y:'1'}]){
+    assert.equal(await guest.send({...call,...dest}),false)
+    assert.match(guest.errors.at(-1),/指令错误/)
+  }
+  for(const from of [null,{x:12},{x:-1,y:0},{x:'10',y:30},{x:8,y:host.game.size}]){
+    assert.equal(await host.send({...call,from}),false)
+    assert.match(host.errors.at(-1),/指令错误/)
+  }
+  assert.equal(await host.send({...call,from:{x:12,y:50}}),false)
+  assert.match(host.errors.at(-1),/需要时空/)
+  assert.equal(await guest.send(call),false)
+  assert.match(guest.errors.at(-1),/需要铁幕/)
+  const last=Math.max(guest.game.time,host.game.time)
+  await until(()=>guest.game.time>last&&host.game.time>last,'拒绝非法指令后对局应当继续')
+  assert.deepEqual([state(host),state(guest)],before)
+  for(const c of [host,guest])assert.ok(c.frames.every(frame=>!frame.events.some(e=>['chronoOut','chronoIn','curtain'].includes(e.kind))))
+})

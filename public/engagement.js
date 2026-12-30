@@ -24,6 +24,7 @@ export function planRound(e,waterAt){
 function planAudio(e,push){
   const d=DEFS[e.type]
   const cue=(name,offset=0,p=e.p)=>push({name,time:e.time+offset,p,rate:name==='drop'?.55/e.flight:1})
+  if(e.deflected)cue('deflect',e.flight,e.end)
   if(e.profile){
     if(e.profile.kind==='bomb'&&e.kind!=='bomb')cue('flyby')
     cue(e.profile.launch)
@@ -31,7 +32,8 @@ function planAudio(e,push){
   }else if(e.kind==='shot'){
     if(e.jump)return
     cue(e.type==='teslaTank'?'tesla':e.flame?'flame':e.discharge||e.type==='radTrooper'?'arc':'laser')
-  }else if(e.kind==='sortie')cue('flyby')
+  }else if(e.kind==='chronoOut'||e.kind==='chronoIn'||e.kind==='curtain')cue(e.kind)
+  else if(e.kind==='sortie')cue('flyby')
   else if(e.kind==='barrage')cue(e.water?'water':'blast')
   else if(e.kind==='detonation')cue('blast')
   else if(e.kind==='collapse'){cue('collapse');cue('water',.28)}
@@ -74,7 +76,7 @@ export function trimEffects(list,limit=240){
   const tiers=[[],[],[],[]]
   for(const e of list){
     const key=e.kind
-    const tier=key==='super'||key==='drop'||key==='barrage'?3:
+    const tier=key==='super'||key==='chronoOut'||key==='chronoIn'||key==='curtain'||key==='drop'||key==='barrage'?3:
       (key==='explosion'&&DEFS[e.type].kind==='building')||key==='bomb'||e.profile?.kind==='bomb'?2:
       key==='loss'||e.profile?.kind==='gun'?0:1
     tiers[tier].push(e)

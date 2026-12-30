@@ -136,8 +136,22 @@ function storm() {
     <path d="M8 50L29 48L39 35L35 48L58 50L34 52L28 59L29 52Z" fill="#fff"/>`
 }
 
+function phasePanel(red){
+  const tint=red?'ff642b':'48eeff'
+  const etching=red?
+    '<path d="M48 5L76 14V28Q75 46 48 58Q21 46 20 28V14Z M48 11L70 18V28Q69 43 48 52Q27 43 26 28V18Z"/><path d="M38 22V35L47 42V14M58 22V35L49 42V14" stroke-width="4"/>':
+    '<ellipse cx="49" cy="30" rx="28" ry="22" transform="rotate(-35 49 30)"/><ellipse cx="49" cy="30" rx="20" ry="16" transform="rotate(-35 49 30)"/><path d="M2 27L53 29L84 15M94 33L43 31L12 45" stroke-width="3"/>'
+  const rays=Array.from({length:18},(_,i)=>'<path d="M47 28L'+(i*57%96)+' '+(i%2?64:0)+'" opacity=".'+(i%4+1)+'"/>').join('')
+  return `${ramp('dark',red?['240d14','7a2415','130b12']:['041429','135274','030b17'],'y')}${flare('sun','ffffff',tint)}
+    <rect width="96" height="64" fill="url(#@dark)"/>
+    <g stroke="#${tint}">${rays}</g><ellipse cx="48" cy="29" rx="46" ry="30" fill="url(#@sun)" opacity=".54"/>
+    <g fill="none" stroke="#${tint}" stroke-width="5" opacity=".4">${etching}</g>
+    <g fill="none" stroke="#fffce6" stroke-width="1.6">${etching}</g>
+    <circle cx="48" cy="29" r="15" fill="url(#@sun)"/>`
+}
+
 export function dressSupport(faction) {
-  const drawings = { beacon: relay, drop: airdrop, barrage, super: faction === 'soviet' ? silo : storm }
+  const drawings = { beacon: relay, drop: airdrop, barrage, phase:()=>phasePanel(faction==='soviet'), super: faction === 'soviet' ? silo : storm }
   for (const button of document.querySelectorAll('#support button')) {
     const key = button.dataset.value || button.id
     if (!drawings[key]) continue

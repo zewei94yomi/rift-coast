@@ -22,6 +22,12 @@ async function run(browser,base,width,height,seed,formation,faction){
   try{
     await p.goto(base)
     await act('solo')
+    const funds=p.locator('#soloStartFunds'),forces=p.locator('#soloStartForces')
+    assert.equal(await funds.inputValue(),'medium')
+    assert.equal(await forces.inputValue(),'medium')
+    const selected=width===568?['low','high']:['high','low']
+    await funds.selectOption(selected[0])
+    await forces.selectOption(selected[1])
     const superRule=p.locator('#soloSuperWeapons')
     assert.equal(await superRule.isChecked(),true)
     if (width!==568) await superRule.uncheck()
@@ -36,6 +42,7 @@ async function run(browser,base,width,height,seed,formation,faction){
     assert.equal(await p.locator('[data-act=rules].active').getAttribute('data-value'),'classic')
     assert.equal(await p.locator('[data-act=rules][data-value=fleet]:visible').count(),0)
     assert.equal(await superRule.isChecked(),width===568)
+    assert.deepEqual([await funds.inputValue(),await forces.inputValue()],selected)
     await shot('menu')
     const overflow=await p.locator('#dialog').evaluate(el=>el.scrollWidth-el.clientWidth)
     assert.ok(overflow<2,'Skirmish menu overflowed horizontally by '+overflow)
@@ -45,11 +52,12 @@ async function run(browser,base,width,height,seed,formation,faction){
     const [us,them]=formation.split('v').map(Number)
     const snapshot=await p.evaluate(()=>{
       const b=window.landBattle(),g=b.g
-      return {seed:g.seed,teams:g.teams,bots:g.bots,faction:g.factions[0],slots:b.world.teams.slice(0,g.teams.length),
+      return {opening:[g.startFunds,g.startForces],seed:g.seed,teams:g.teams,bots:g.bots,faction:g.factions[0],slots:b.world.teams.slice(0,g.teams.length),
         superRule:[g.superWeapons,b.catalogues.defense.includes('superweapon')],
         hq:g.entities.filter(e=>e.type==='hq').length,naval:b.tabs.includes('navy')||b.catalogues.build.includes('shipyard')}
     })
     assert.equal(snapshot.seed,seed)
+    assert.deepEqual(snapshot.opening,selected)
     assert.deepEqual(snapshot.superRule,[width===568,width===568])
     assert.equal(snapshot.faction,faction)
     assert.deepEqual(snapshot.teams,[...Array(us).fill(0),...Array(them).fill(1)])

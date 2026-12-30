@@ -12,7 +12,7 @@ import { observedEvent, oreReport } from './public/vision.js';
 import { createGame, step, explorationFor, surveyTeams, command, productionCostWarning, visible, allied, side, spottedBy } from './public/sim.js';
 import { RULES_VERSION } from './public/version.js';
 import { BATTLEFIELDS, maxPlayers, supportsFleet } from './public/map.js';
-import { landPresets } from './public/formations.js';
+import { landPresets, validOpeningLevel } from './public/formations.js';
 import { COUNTRIES, defaultCountry, validCountry } from './public/countries.js';
 
 const PUBLIC = fileURLToPath(new URL('./public/', import.meta.url));
@@ -99,6 +99,12 @@ function validateOrder(input,size) {
   if (!input || typeof input !== 'object') return false;
   const { kind, type, queue, index, ids, x, y, target } = input;
   if (kind === 'surrender') return {kind};
+  if (kind === 'phase') {
+    const validPoint = p => p && [p.x,p.y].every(n=>Number.isFinite(n) && n>=0 && n<size);
+    const {from}=input;
+    if (!validPoint(input) || (from!==undefined && !validPoint(from))) return false;
+    return from===undefined ? {kind,x,y} : {kind,x,y,from:{x:from.x,y:from.y}};
+  }
   if (kind === 'drop' || kind === 'paradrop' || kind === 'barrage' || kind === 'super' || kind === 'ping') {
     return [x,y].every(n=>Number.isFinite(n) && n>=0 && n<size) && {kind,x,y};
   }
@@ -246,8 +252,8 @@ function configure(room, player, settings) {
     return;
   }
   if (room.game) throw err(409, '开局后无法更改作战设置');
-  const {mode, ai, faction, country, cpuCountry, seed, seat=player, team, bot, fleetStart, superWeapons, relay} = settings;
-  if (!options.length || options.some(k=>!['mode','ai','seed','faction','country','cpuCountry','team','seat','bot','fleetStart','superWeapons','relay','preset'].includes(k)))
+  const {mode, ai, faction, country, cpuCountry, seed, seat=player, team, bot, fleetStart, superWeapons, relay, startFunds, startForces} = settings;
+  if (!options.length || options.some(k=>!['mode','ai','seed','faction','country','cpuCountry','team','seat','bot','fleetStart','superWeapons','relay','preset','startFunds','startForces'].includes(k)))
     throw err(400, '未知房间设置');
   if (!host && (seat!==player || options.some(k=>!['faction','country','team','seat'].includes(k))))
     throw err(403, '仅房主可以更改其他席位、电脑和战场');
@@ -255,6 +261,8 @@ function configure(room, player, settings) {
   if (ai!==undefined && !validLevel(ai)) throw err(400, '请选择电脑难度');
   if (seed!==undefined && !validSeed(seed)) throw err(400, '请选择有效战场');
   if (faction!==undefined && !['allies','soviet'].includes(faction)) throw err(400, '请选择阵营');
+  if (startFunds!==undefined && !validOpeningLevel(startFunds)) throw err(400, '请选择有效的开局资金');
+  if (startForces!==undefined && !validOpeningLevel(startForces)) throw err(400, '请选择有效的开局部队数量');
   if (fleetStart!==undefined && typeof fleetStart!=='boolean') throw err(400, '请选择有效开局');
   if (relay!==undefined && typeof relay!=='boolean') throw err(400, '请选择有效的中继站规则');
   if (superWeapons!==undefined && typeof superWeapons!=='boolean') throw err(400, '请选择有效的超级武器规则');
@@ -264,6 +272,7 @@ function configure(room, player, settings) {
 
   // Validate a draft so rejected mixed edits cannot partially change the room.
   const draft = {...room, mode:mode??room.mode, ai:ai??room.ai, seed:seed??room.seed,
+    startFunds:startFunds??room.startFunds, startForces:startForces??room.startForces,
     relay:relay??room.relay, fleetStart:fleetStart??room.fleetStart, superWeapons:superWeapons??room.superWeapons, teams:[...room.teams], factions:[...room.factions],
     countries:[...room.countries], bots:[...room.bots]};
   if (draft.mode!==room.mode) {
@@ -335,6 +344,7 @@ function info(room, player) {
   return {
     code:room.code, player, host:room.host, owner:owners[player], owners, urls:room.urls, round:room.round, seed:room.seed,
     mode:room.mode, ai:room.ai, factions:room.factions, version:room.version, relay:room.relay, fleetStart:room.fleetStart, superWeapons:room.superWeapons,
+    startFunds:room.startFunds, startForces:room.startForces,
     countries:room.countries, cpuCountry:room.mode==='coop'?coopCountry(room):undefined,
     teams:room.teams, bots:room.bots, slots:room.players.map((_,i)=>slot(room,i)),
     formation:room.formation||null, duo:!!room.duo,
@@ -350,7 +360,8 @@ function start(room,seed=room.seed) {
   if (!validSeed(seed) || seats.length>maxPlayers(seed)) throw err(400, '请选择有效战场');
   const draft={...room,seed};
   resizeLobby(draft);
-  const options = {seed, mode:room.mode, relay:room.relay, superWeapons:room.superWeapons, fleetStart:room.fleetStart && supportsFleet(seed)};
+  const options = {seed, mode:room.mode, startFunds:room.startFunds, startForces:room.startForces,
+    relay:room.relay, superWeapons:room.superWeapons, fleetStart:room.fleetStart && supportsFleet(seed)};
   if (room.mode==='custom') {
     options.teams = seats.map(i=>draft.teams[i]);
     options.bots = seats.map(i=>room.bots[i]);
@@ -544,13 +555,15 @@ export function createLanServer({ reconnectMs = 45_000 } = {}) {
       const room = {
         code, host:0, players, game:null, round:0, version:0, seed:custom ? 8 : 1,
         mode:data.mode??'pvp', ai:custom ? 'easy' : 'normal', fleetStart:false, relay:false, superWeapons:true, pings:[],
+        startFunds:'medium', startForces:'medium',
         factions:players.map((_,i)=>defaultFaction(i)), bots:players.map(()=>null),
         countries:players.map((_,i)=>seatCountry(i)),
         teams:players.map((_,i)=>data.mode==='coop' ? 0 : i),
         urls:urls(req.socket.localPort).map(base => base + '?room=' + code),
       };
-      if (data.faction!==undefined || data.country!==undefined || data.cpuCountry!==undefined || data.superWeapons!==undefined || data.relay!==undefined)
-        configure(room,0,{faction:data.faction,country:data.country,cpuCountry:data.cpuCountry,superWeapons:data.superWeapons,relay:data.relay});
+      const {faction,country,cpuCountry,superWeapons,relay,startFunds,startForces}=data;
+      const rules={faction,country,cpuCountry,superWeapons,relay,startFunds,startForces};
+      if (Object.values(rules).some(value=>value!==undefined)) configure(room,0,rules);
       rooms.set(code,room);
       return {code, token:host.token};
     }

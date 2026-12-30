@@ -3,11 +3,12 @@ import {skyAt,skyLight,nightLights,weatherVeil} from './weather.js'
 import {Imprints} from './imprints.js'
 import {puff} from './atmosphere.js'
 import {incoming,strikeRing} from './designator.js'
+import {castField,phaseDuration,fieldArmor,deflection} from './phase-effects.js'
 import {storm} from './lightning.js'
 import {touchdown} from './airlift.js'
 import {impact,nuclear,fallingShell,armNuclear,releaseNuclear} from './detonations.js'
 import {teamColors,flagColors,slotName} from './livery.js'
-import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,occupiedSeats,landingPoint,visible,canPlace,relocationSite,sealsRefinery,BEACON_RADIUS,activeDropZones,DROP_ZONE_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
+import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,occupiedSeats,landingPoint,visible,canPlace,relocationSite,sealsRefinery,BEACON_RADIUS,activeDropZones,DROP_ZONE_RADIUS,SUPPORT,IRON_TIME,phasePreview,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
 import {drawEntity,entityShadow,drawBeacon,muzzle,prepareModels} from './sprites.js'
 import {Terrain} from './terrain.js'
 import {facing} from './map.js'
@@ -18,7 +19,7 @@ import {ordnance} from './ordnance.js'
 import {thrust,bombing,fallingAircraft} from './airpower.js'
 import {SoundStage,planRound,trimEffects} from './engagement.js'
 
-const heights={transport:44,submarine:34,carrier:66,shipyard:105,lab:108,superweapon:126,flak:63,bunker:38,beamTower:91,depot:72,mcv:49,assault:51,aa:52,fighter:94,cutter:37,destroyer:59,cruiser:61,heavy:36,commando:37,mortar:36,hq:180,power:123,refinery:139,barracks:83,factory:118,radar:115,airfield:134,turret:65,wall:46,heli:80,rifle:34,rocket:34,harvester:39}
+const heights={transport:44,submarine:34,carrier:66,shipyard:105,lab:108,phaseLab:144,superweapon:126,flak:63,bunker:38,beamTower:91,depot:72,mcv:49,assault:51,aa:52,fighter:94,cutter:37,destroyer:59,cruiser:61,heavy:36,commando:37,mortar:36,hq:180,power:123,refinery:139,barracks:83,factory:118,radar:115,airfield:134,turret:65,wall:46,heli:80,rifle:34,rocket:34,harvester:39}
 Object.assign(heights,{teslaTank:58,blastCar:41,engineer:39,radTrooper:40,siegeGun:84,falcon:101,para:37,sharpshooter:40,saboteur:42,tankHunter:50})
 function modelTop(e){
   const h=heights[e.type]||39
@@ -419,7 +420,7 @@ function beacon(c,b,z,t,low,units,teams){
   label(c,0,-124-12/z,z,status,color)
   c.restore()
 }
-const eventDuration={loss:.85,link:.33,detonation:1.6,collapse:1.5,cleared:.86,restored:1.8,bomb:1.6,intercept:2.2,landed:.65,super:4.8,shot:.62,explosion:10,barrage:6,capture:1.4,veteran:1.4,deposit:1.6,build:.85,drop:1.4}
+const eventDuration={...phaseDuration,loss:.85,link:.33,detonation:1.6,collapse:1.5,cleared:.86,restored:1.8,bomb:1.6,intercept:2.2,landed:.65,super:4.8,shot:.62,explosion:10,barrage:6,capture:1.4,veteran:1.4,deposit:1.6,build:.85,drop:1.4}
 function effect(c,e,t,z,low,teams,reduced=false,faction){
   const age=t-e.time,p=e.p
   if(age<0||age>=e.duration)return
@@ -440,6 +441,7 @@ function effect(c,e,t,z,low,teams,reduced=false,faction){
       c.restore()
       return
     }
+    case 'chronoIn':case 'chronoOut':case 'curtain':return castField(c,e,age,low,reduced)
     case 'super':return (e.red?nuclear:storm)(c,e,age,z,low,reduced)
     case 'detonation':return impact(c,e,age,DEFS[e.type].splash*30,low,reduced)
     case 'cleared':return burst(c,p,28,age/e.duration,e.id,low)
@@ -460,7 +462,10 @@ function effect(c,e,t,z,low,teams,reduced=false,faction){
       return
     }
     case 'link':
-    case 'shot':return tracer(c,e,age,low,reduced)
+    case 'shot':
+      tracer(c,e,age,low,reduced)
+      if(e.deflected)deflection(c,e,age,low,reduced)
+      return
     case 'intercept':return fallingAircraft(c,e,age,low,reduced,teams[e.owner],faction)
     case 'landed':return dust(c,p,age/.65,26,low)
     case 'bomb':return bombing(c,e,age,low,reduced)
@@ -654,7 +659,7 @@ export class World {
         present.add(e.id)
         const prev=this.history.get(e.id)
         // Snap after a jump, e.g. a long disconnect or visual contact regained.
-        const smooth=prev&&Math.abs(prev.x-e.x)+Math.abs(prev.y-e.y)<2
+        const smooth=prev&&!(e.phaseUntil>g.time)&&Math.abs(prev.x-e.x)+Math.abs(prev.y-e.y)<2
         if(smooth&&e.moving)this.imprints.travel(e,prev,g.time,this.terrain)
         this.history.set(e.id,{
           fromX:smooth?prev.fromX+(prev.x-prev.fromX)*blend:e.x,
@@ -703,7 +708,7 @@ export class World {
         if(e.kind==='shot')this.recoil.set(e.source,e.time)
         if(e.kind==='barrage'||e.kind==='explosion'||e.kind==='super'||e.kind==='intercept')item.water=this.waterAt(e.x,e.y)
         this.stage.add(item)
-        this.imprints.hit(item,this.terrain)
+        if(!item.deflected)this.imprints.hit(item,this.terrain)
         this.effects.push(item)
       }
       // Bound work even when many units are firing simultaneously.
@@ -874,7 +879,7 @@ export class World {
     c.fillStyle=r>.55?'#82f574':r>.25?'#fac251':'#f35539';c.fillRect(x-w/2,top,w*r,h)
     c.fillStyle='#ffffff55';c.fillRect(x-w/2,top,w*r,1/z)
     if(building(e)&&(b.hover===e.id||b.selected.has(e.id))){
-      const role={hq:'建造',power:'供电',refinery:'收矿',barracks:'步兵',factory:'战车',radar:'侦察',airfield:'航空',depot:'维修',lab:'科技',shipyard:'海军',superweapon:'超武'}[e.type]
+      const role={hq:'建造',power:'供电',refinery:'收矿',barracks:'步兵',factory:'战车',radar:'侦察',airfield:'航空',depot:'维修',lab:'科技',shipyard:'海军',superweapon:'超武',phaseLab:'超武'}[e.type]
       const main=e.owner===this.owner&&b.exits?.get(e.type)===e.id
       const name=def.name+(main?'  /  主力出兵':role&&!def.name.includes(role)?'  /  '+role:'')
       c.save();c.translate(x,top);c.scale(1/z,1/z)
@@ -884,6 +889,14 @@ export class World {
       c.fillStyle=friendlyTo(e.owner,this.owner,b.g)?'#9ae2da':'#ff957e'
       c.fillRect(-width/2,-24,2,20);c.fillText(name,0,-14)
       c.restore()
+    }
+    if(e.ironUntil>this.time||e.phaseUntil>this.time){
+      const iron=e.ironUntil>this.time,left=(iron?e.ironUntil:e.phaseUntil)-this.time
+      c.fillStyle=iron?'#ff864d':'#69f6ff'
+      c.fillRect(x-w/2,top-3/z,w*clamp(left/(iron?IRON_TIME:1.2),0,1),2/z)
+      if(b.hover===e.id||b.selected.size===1&&b.selected.has(e.id)){
+        label(c,x,top-(building(e)?38:16)/z,z,iron?'铁幕 '+Math.ceil(left)+'s':'传送稳定中',iron?'#ffb47a':'#a6f8ff')
+      }
     }
     if(e.rank>0)rankMark(c,x-w/2-7/z,top+h,z,e.rank)
     if(e.repairing||e.servicedUntil>b.g.time){
@@ -942,12 +955,14 @@ export class World {
     }
     const fireTime=this.recoil.get(e.id)
     let model=fireTime==null?e:{...e,recoil:clamp(1-(t-fireTime)/.15,0,1)}
+    if(e.type==='phaseLab')model={...model,chargeRatio:(b.g.players[e.owner]?.phaseCharge||0)/100,staticField:b.reduced}
     if(e.type==='superweapon')model={...model,chargeRatio:(b.g.players[e.owner]?.superCharge||0)/100}
     if(e.type==='mcv'&&this.terrain.map[Math.floor(e.x)+Math.floor(e.y)*this.size]==='water')model={...model,afloat:true}
     if(e.type==='submarine')model={...model,dived:!(e.revealedUntil>t)}
     if(e.type==='transport')model={...model,ashore:!['water','bridge'].includes(this.terrain.map[Math.floor(e.x)+Math.floor(e.y)*this.size])}
     if(d.flying)thrust(c,e,t,b.g.factions[e.owner]==='soviet',low,b.reduced)
     drawEntity(c,model,t,this.teams[e.owner],low,b.g.factions[e.owner],this.sky,frames)
+    if(e.ironUntil>t||e.phaseUntil>t)fieldArmor(c,e,t,frames,low,b.reduced)
     if(!low&&!b.reduced&&(e.repairing||e.servicedUntil>t)){
       const f=(t*2.34+e.id*.43)%1
       const u=d.size*16*Math.sin(e.id+t*1.87),v=-d.size*12+7*Math.cos(t*3.47)
@@ -976,6 +991,67 @@ export class World {
       if(sel||building(e))label(c,0,-h-26/z,z,'瘫痪 '+Math.ceil(e.disabledUntil-t)+'s','#92eeff')
     }else if(e.offline)label(c,0,-(heights[e.type]||46),z,'断电','#ffae71')
     if(e.hp<maxHp(b.g,e)*.47&&!d.infantry)plume(c,0,-d.size*14-(d.flying?42:0),7+5*d.size,t,e.id,low)
+    c.restore()
+  }
+  phaseAim(b,point){
+    const {c,zoom:z,view:v,owner}=this,g=b.g
+    const locked=b.phaseFrom&&Math.floor(point.x)===Math.floor(b.phaseFrom.x)&&Math.floor(point.y)===Math.floor(b.phaseFrom.y)
+    const field=phasePreview(g,owner,point.x,point.y,locked?null:b.phaseFrom)
+    const p=project(field),src=field.from&&project(field.from)
+    const iron=field.kind==='curtain'
+    const color=field.error?'#ff9470':iron?'#ffb25e':'#73f2ff'
+    const lost=new Set(field.losses)
+    const grid=(q,tint)=>{
+      diamond(c,q.x,q.y,3)
+      c.fillStyle=tint+'22';c.fill()
+      c.strokeStyle='#04131bd0';c.lineWidth=4/z;c.stroke()
+      c.strokeStyle=tint;c.lineWidth=1.6/z;c.stroke()
+      for(const s of [-1,1]){
+        line(c,q.x+20*s-60,q.y+s*10+30,q.x+20*s+60,q.y+s*10-30,tint+'70',1/z)
+        line(c,q.x+20*s-60,q.y-s*10-30,q.x+20*s+60,q.y-s*10+30,tint+'70',1/z)
+      }
+      for(let n=0;n<4;n++){
+        const a=n*tau/4
+        const x=q.x+120*Math.cos(a),y=q.y+60*Math.sin(a)
+        for(const s of [-1,1])line(c,x,y,x-21*Math.cos(a)+s*21*Math.sin(a),
+          y-10.5*Math.sin(a)-s*10.5*Math.cos(a),'#fffde7',2.5/z)
+      }
+    }
+    c.save()
+    if(src){
+      grid(src,'#98d4ff')
+      c.save()
+      c.setLineDash([10/z,8/z]);c.lineDashOffset=b.reduced?0:-this.time*31/z
+      line(c,src.x,src.y,p.x,p.y,'#a1f6ffc0',1.8/z)
+      c.restore()
+    }
+    grid(p,color)
+    for(const u of field.units){
+      const a=project(u),risk=lost.has(u),tint=risk?'#ff5430':color
+      const r=DEFS[u.type].infantry?15:building(u)?Math.max(21,DEFS[u.type].size*34):30
+      const x=src?p.x+a.x-src.x:a.x,y=src?p.y+a.y-src.y:a.y
+      if(src)ellipse(c,a.x,a.y,r,null,tint,1.4/z)
+      ellipse(c,x,y,r,tint+'50','#101b21',3.4/z)
+      ellipse(c,x,y,r,null,tint,1.55/z)
+      if(risk){
+        for(const s of [-1,1]){
+          line(c,x-6/z,y-s*6/z,x+6/z,y+s*6/z,'#201009',4/z)
+          line(c,x-6/z,y-s*6/z,x+6/z,y+s*6/z,'#ff7142',2.3/z)
+        }
+      }else if(src){
+        c.save();c.translate(x,y);c.globalAlpha=.65
+        drawEntity(c,u,this.time,this.teams[u.owner],true,g.factions[u.owner])
+        c.restore()
+      }
+    }
+    const step=iron?'铁幕':src?'传送落点':locked?'已锁定':'传送源区'
+    const who=field.losses.filter(u=>friendlyTo(owner,u.owner,g)).length
+    const warn=lost.size?' · '+(who?'友方损失 '+who:'敌方损失 '+lost.size):''
+    const info=field.error||step+' '+field.units.length+' 个目标'+warn
+    c.font=fieldFont
+    const gap=(c.measureText(info).width/2+13)/z
+    const y=p.y-72-18/z<v.top+55/z?p.y+65+14/z:p.y-72-18/z
+    label(c,clamp(p.x,v.left+gap,v.right-gap),clamp(y,v.top+42/z,v.bottom-50/z),z,info,who?'#ff9671':color,true)
     c.restore()
   }
   fieldOrders(b,show,forceHover){
@@ -1204,7 +1280,7 @@ export class World {
     }
     for(const e of list){
       if(e.owner===this.owner&&b.exits?.get(e.type)===e.id)this.productionPennant(e)
-      if(b.selected.has(e.id)||b.hover===e.id||settings.bars||e.hp<maxHp(g,e)||e.repairing||e.servicedUntil>t||e.rank>0)this.health(e,b)
+      if(e.ironUntil>t||e.phaseUntil>t||b.selected.has(e.id)||b.hover===e.id||settings.bars||e.hp<maxHp(g,e)||e.repairing||e.servicedUntil>t||e.rank>0)this.health(e,b)
     }
     this.marks=this.marks.filter(m=>t-m.t<.65)
     for(const m of this.marks){
@@ -1258,7 +1334,11 @@ export class World {
       c.restore()
       if(show(p,0))label(c,p.x,p.y-30/z,z,'空域恢复 '+Math.ceil(zone.until-g.time-1e-6)+' 秒','#ffbd78')
     }
-    if(SUPPORT[b.mode]&&(b.aim||b.pointer)){
+    if(b.mode==='phase'){
+      const point=b.aim||(b.pointer&&this.from(b.pointer))
+      if(point)this.phaseAim(b,point)
+      else if(b.phaseFrom)this.phaseAim(b,b.phaseFrom)
+    }else if(SUPPORT[b.mode]&&(b.aim||b.pointer)){
       const target=b.aim||this.from(b.pointer)
       const result=canSupport(g,this.owner,b.mode,target.x,target.y)
       const p=project(target),d=strikeFor(g,b.mode,this.owner)
