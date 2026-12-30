@@ -24,7 +24,7 @@ export const missionPlans={
   ardennes:{minutes:[3,5],seed:107,country:'usa',bonus:'两辆补给车都抵达仓库'},
   moscow:{minutes:[4,6],seed:110,country:'ussr',bonus:'指挥所耐久始终不低于 75%'},
   stalingrad:{minutes:[3,5],seed:111,country:'ussr',bonus:'完成渡口行动后 60 秒内摧毁指挥雷达'},
-  kursk:{minutes:[4,6],seed:113,country:'ussr',bonus:'保住两座前沿快修站'},
+  kursk:{minutes:[4,6],seed:113,country:'ussr',bonus:'42 秒内接防一处工棚，保住两座快修站'},
   berlin:{minutes:[4,6],seed:116,country:'ussr',bonus:'在 5 分钟内完成总攻'}
 }
 
@@ -48,34 +48,36 @@ const deployments={
   kursk:'armor',dnieper:'coast',minsk:'fast',berlin:'siege'
 }
 const provisions={
-  easy:{opening:2250,advance:1100},
-  normal:{opening:1300,advance:750},
-  hard:{opening:820,advance:520}
+  easy:{opening:2250,advance:1100,relayCap:420},
+  normal:{opening:1300,advance:750,relayCap:300},
+  hard:{opening:820,advance:520,relayCap:240}
 }
 export function fieldSupply(id,difficulty){
   const [name,rule,types]=columns[deployments[id]]
   // One sortie goes to the airborne landing or a mechanized column.
   // Later sorties are earned at the two breakpoints, never by idling.
   const lifts=id==='moscow'?2:types.includes('tank')||id==='normandy'?1:0
-  return {...provisions[difficulty],name,rule,allowed:types.split(' '),restricted:true,paid:0,lifts}
+  return {...provisions[difficulty],relayLeft:provisions[difficulty].relayCap,repairs:0,name,rule,allowed:types.split(' '),restricted:true,paid:0,lifts}
 }
 function resupply(g){
   const m=g.mission,s=m.supply,p=g.players[0]
   s.restricted=false
   s.paid++
+  s.relayLeft=s.relayCap
   s.lifts+=m.difficulty==='easy'||m.beach||m.id==='moscow'?2:1
-  p.money+=s.advance
-  p.stats.income+=s.advance
-  m.message='补给 +$'+s.advance+' · 空投余 '+s.lifts+' 架次。'+m.message
+  const funds=s.ferryDebt&&s.paid===1?0:s.advance
+  p.money+=funds
+  p.stats.income+=funds
+  m.message=(funds?'补给 +$'+funds:'首笔补给已抵救援费')+' · 空投余 '+s.lifts+' 架次。'+m.message
 }
 
 // The two road convoys share the same finite budget as training. The
 // field choice is optional, never implicit in a radio response or a reload.
 const independent=new Set(['dunkirk','arnhem','brest','ladoga','sicily'])
 export const fieldTeams={
-  shield:{name:'防空班',cost:480,units:'aa aa aa rocket rocket',effect:'防空车 ×3、火箭兵 ×2，追加一次空投'},
+  shield:{name:'防空班',cost:480,units:'aa aa aa rocket rocket',effect:'防空车 ×3，火箭兵 ×2，空投 +1'},
   column:{name:'护卫排',cost:520,units:'tank tank arty rocket',effect:'坦克 ×2、火炮、火箭兵'},
-  workshop:{name:'抢修组',cost:360,units:'engineer rocket scout',effect:'工兵、侦察车、火箭兵，现役地面单位及工事修复四成'}
+  workshop:{name:'抢修组',cost:360,units:'engineer rocket scout',effect:'工兵、侦察车、火箭兵，保留抢修 ×1'}
 }
 // An intercepted order tells the player which supply line is at risk.
 // They can hold it with a purchased escort, leave their own defenders, or
@@ -118,25 +120,58 @@ export function forwardTeams(g){
   const m=g.mission
   return !!m?.replyBy&&!independent.has(m.id)&&m.difficulty!=='easy'
 }
-function commission(g,key){
-  if(!forwardTeams(g)||!Object.hasOwn(fieldTeams,key))return false
-  const m=g.mission,p=g.players[0],team=fieldTeams[key]
-  if(p.money<team.cost)return false
-  const contact=m.lastWatch?.front||m.marker
+function teamAnchor(g){
+  const m=g.mission,contact=m.lastWatch?.front||m.marker
   // A lost objective cannot be used to teleport troops behind the enemy.
   const front=g.entities.filter(e=>combat(e)).sort((a,b)=>
     Math.hypot(a.x-contact.x,a.y-contact.y)-Math.hypot(b.x-contact.x,b.y-contact.y))[0]||find(g,m.hq)
   const rear=m.rearAlarm&&find(g,m.rearAlarm.target)
-  const units=rally(g,team.units,rear||front)
+  return {point:rear||front,rear:!!rear}
+}
+
+// A field workshop is a banked repair order. Quote and execution use the
+// same cap and eligibility so wounded escorts and structures count too.
+function repairList(g){
+  const eligible=[]
+  for(const unit of g.entities){
+    if(unit.owner||unit.hp<=0||DEFS[unit.type].flying||DEFS[unit.type].naval)continue
+    const max=maxHp(g,unit)
+    if(unit.hp<max)eligible.push({unit,amount:Math.min(max-unit.hp,Math.ceil(max*.5))})
+  }
+  return eligible
+}
+export function teamPreview(g){
+  const {point,rear}=teamAnchor(g)
+  const wounded=repairList(g)
+  const label=rear?g.mission.rearAlarm.title:point.id===g.mission.hq?'指挥所':'前线'
+  return {location:label+' ('+Math.floor(point.x)+', '+Math.floor(point.y)+')',
+    count:wounded.length,hp:Math.round(wounded.reduce((sum,item)=>sum+item.amount,0))}
+}
+export function repairTeams(g){
+  const m=g.mission
+  if(!m?.supply.repairs||g.winner!==null||m.done)return '没有可用的抢修组'
+  const wounded=repairList(g)
+  if(!wounded.length)return '全线完好，保留抢修机会'
+  let hp=0
+  for(const {unit,amount} of wounded){
+    unit.hp+=amount
+    hp+=amount
+  }
+  m.supply.repairs--
+  m.message='全线抢修完成 · '+wounded.length+' 处恢复 '+Math.round(hp)+' 耐久，余 '+m.supply.repairs+' 次。'
+  return true
+}
+function commission(g,key){
+  if(!forwardTeams(g)||!Object.hasOwn(fieldTeams,key))return false
+  const m=g.mission,p=g.players[0],team=fieldTeams[key]
+  if(p.money<team.cost)return false
+  const {point,rear}=teamAnchor(g)
+  const units=rally(g,team.units,point)
   if(rear)m.rearAlarm.guards=ids(units)
   p.money-=team.cost
   ;(m.supply.receipts??=[]).push({name:team.name,cost:team.cost,at:g.time,ids:ids(units)})
   if(key==='shield')m.supply.lifts++
-  if(key==='workshop')for(const unit of g.entities){
-    if(unit.owner||unit.hp<=0||DEFS[unit.type].flying||DEFS[unit.type].naval)continue
-    const max=maxHp(g,unit)
-    unit.hp=Math.min(max,unit.hp+Math.ceil(max*.4))
-  }
+  if(key==='workshop')m.supply.repairs++
   return true
 }
 
@@ -177,6 +212,7 @@ export const fieldCalls={
 }
 export function callReserves(g){
   const m=g.mission
+  if(m?.ferryCrisis&&!m.supply.ferryDebt&&!m.done&&g.winner===null)return lastFerry(g,m)
   if(!m||m.done||m.usedAid||g.winner!==null)return '已无法呼叫增援'
   const hq=find(g,m.hq)
   if(!hq)return '指挥中心失联'
@@ -256,6 +292,28 @@ const point=(m,markers)=>{
 function phase(g,stage,objective,markers,message){
   Object.assign(g.mission,{stage,objective,message,progress:'',since:g.time})
   point(g.mission,markers)
+}
+function missed(g,text,at=g.time){
+  g.mission.medalLoss??={at,text}
+}
+// Save the first irreversible loss. Later repairs and replacements can
+// preserve the main objective but cannot rewrite the field report.
+function recordHandOver(g,m){
+  if(m.bonusMet||m.medalLoss)return
+  switch(m.id){
+    case 'dunkirk':missed(g,'最后一班船出港时，到港 '+m.saved+'/8 人');break
+    case 'sicily':missed(g,'渡桥前未接应'+m.drops.map(p=>p.label).join('、')+'的空降兵');break
+    case 'arnhem':missed(g,'登船结束，原桥头守军归队 '+remaining(g,m.garrison).filter(e=>near(e,m.exit,9)).length+'/8 人');break
+    case 'ardennes':missed(g,'补给车抵达仓库 '+m.delivered.length+'/2 辆');break
+    case 'brest':missed(g,'疏散车驶出要塞 '+m.escapedTrucks.length+'/3 辆');break
+    case 'ladoga':{
+      const truck=find(g,m.truck)
+      missed(g,'粮车抵达时耐久只剩 '+Math.floor(100*truck.hp/maxHp(g,truck))+'%，要求 50%')
+      break
+    }
+    case 'minsk':missed(g,'漏过 '+m.leaks.length+' 辆通信车');break
+    default: missed(g,'未达成「'+m.bonus+'」')
+  }
 }
 function finish(g,won,reason){
   if(won&&!g.mission.lastWatch)return turn(g,g.mission)
@@ -453,9 +511,8 @@ function playOrder(g,m){
     if(m.escaped)wave(g,...p.raid,sites[1])
     else{
       const rallyPoint=p.kind==='intercept'?m.marker:sites.at(-1)
-      // The crossing provides one guide, not a second heavy platoon.
-      const lean=m.difficulty!=='easy'&&!independent.has(m.id)&&!['moscow','ardennes'].includes(m.id)
-      rally(g,lean?p.help.split(' ').at(-1):p.help,rallyPoint)
+      const force=rally(g,p.help,rallyPoint)
+      m.routeReward={at:g.time,ids:ids(force),types:force.map(e=>e.type)}
     }
     delete m.operation
     scripts[m.id].resume(g,m)
@@ -623,6 +680,58 @@ function defendRelay(g,m,duration,reason){
   if(m.held>=duration-1e-6)finish(g,true,reason)
 }
 
+// Both crossing objectives count passengers who have actually disembarked.
+// A body on the Dnieper's near bank still needs a boat. In Normandy a road
+// around the estuary also lets a disembarked squad reach the beach on foot.
+function stranded(g,m){
+  const p=g.players[0],need=m.id==='dnieper'?8:1
+  const own=g.entities.filter(e=>e.owner===0&&e.hp>0)
+  const troops=own.filter(combat)
+  if(troops.filter(e=>e.landedAt&&(need===1||e.y<110)).length>=need)return ''
+  const boats=own.filter(e=>e.type==='transport')
+  const embarked=boats.reduce((n,b)=>n+b.cargoTypes.filter(type=>!DEFS[type].utility).length,0)
+  if(boats.length&&troops.length+embarked>=need)return ''
+  const has=type=>own.some(e=>e.type===type)||p.buildQueue.some(item=>item.type===type)
+  const cost=type=>defFor(g,0,type).cost
+  // A pending vessel is already paid for. If the shipyard is gone, include
+  // its replacement. A second journey costs no extra fuel.
+  const hull=boats.length?0:(has('shipyard')?0:cost('shipyard'))+
+    (p.navyQueue.some(job=>job.type==='transport')?0:cost('transport'))
+  const recruits=p.unitQueue.filter(job=>!DEFS[job.type].utility).length
+  const reserves=need===1&&(!m.usedAid||(m.supply.lifts&&has('airfield')))?1:0
+  const missing=Math.max(0,need-troops.length-embarked-recruits-reserves)
+  const crew=missing?missing*cost('rifle')+(has('barracks')?0:cost('barracks')):0
+  const balance=p.money+(g.beacon.owner===0?m.supply.relayLeft:0)
+  if(hull+crew<=balance)return ''
+  return [hull?'缺渡船':'',missing?'缺 '+missing+' 名战斗员':''].filter(Boolean).join('、')
+}
+function checkCrossing(g,m){
+  if(!m.beach)return
+  if(m.stage!==1){
+    if(m.ferryCrisis)delete m.ferryCrisis
+    return
+  }
+  const reason=stranded(g,m)
+  if(reason){
+    const action=m.supply.ferryDebt?'重新登陆':'最后救援'
+    if(!m.ferryCrisis)m.message=reason+'。点电报可选「'+action+'」，也可回收军费自行补员。'
+    m.ferryCrisis=reason
+    m.progress='点电报 · '+action
+  }else if(m.ferryCrisis)delete m.ferryCrisis
+}
+function lastFerry(g,m){
+  if(m.stage!==1||!stranded(g,m))return '渡河编制已恢复'
+  const river=m.id==='dnieper'
+  const boat=deploy(g,0,'transport',river?26:19,139)
+  const manifest=river?'rocket rocket mortar mortar rifle rifle rifle rifle':'tank para para rocket'
+  const team=manifest.split(' ').map(type=>fieldUnit(g,0,type,boat.x,boat.y))
+  command(g,0,{kind:'load',ids:ids(team),target:boat.id})
+  m.supply.ferryDebt=true
+  delete m.ferryCrisis
+  m.message='首笔补给抵作船费。最后一艘船在港口装载 '+team.length+' 名战斗员，护送他们登陆！'
+  return true
+}
+
 const normandy={
   setup(g,m){
     deploy(g,0,'shipyard',16.5,142.5)
@@ -647,7 +756,6 @@ const normandy={
     wave(g,37,56,'scout tank tank rifle rocket',g.beacon)
   },
   tick(g,m){
-    m.bonusMet=remaining(g,m.boats).length===2
     if(m.stage===1){
       const count=g.entities.filter(e=>combat(e)&&e.landedAt&&near(e,m.beach,7)).length
       m.progress=count?'已登陆':'等待载员上岸'
@@ -842,24 +950,34 @@ const kursk={
     m.pickets=[at(east,'东侧工棚'),at(north,'北侧工棚')]
     m.tanks=[]
     squad(g,0,21,143,'tank tank tank arty arty rocket rocket assault')
-    phase(g,1,'接防任一工棚，歼灭两路装甲群',[at(east,'东侧快修站'),at(north,'北侧快修站')],'地面部队进入任一工棚 5 格内接防。东路先到，北路随后。抢修站可修理 6 格内的战车。')
+    phase(g,1,'接防任一工棚，歼灭两路装甲群',[at(east,'东侧快修站'),at(north,'北侧快修站')],'42 秒内派小队进入一处工棚 5 格，救出一辆重坦并由该侧反击。留守指挥所、战后接防则改获一次全线抢修。')
   },
   resume(g,m){
-    squad(g,0,23,134,'tank rocket rocket mortar')
+    // A timely patrol opens its flank for the counterattack. A late patrol
+    // salvages the repair tools but has to bring reinforcements from HQ.
+    const flank=m.earlyPicket?m.secured:mark(23,134,'指挥所')
+    m.counterFlank=flank.label
+    const detachment=rally(g,m.earlyPicket?'tank tank rocket rocket mortar':'tank rocket rocket mortar',flank)
+    m.counterTeam=ids(detachment)
     const reserve=m.difficulty==='easy'?'tankHunter tankHunter tank tank':
       m.difficulty==='hard'?'tankHunter tankHunter tankHunter tankHunter tank tank tank':'tankHunter tankHunter tankHunter tank tank'
     m.tanks=ids(squad(g,1,46,100,reserve))
     squad(g,1,44,99,'rocket rocket scout')
-    phase(g,4,'击毁敌反坦克预备队',[mark(46,100,'反坦克预备队')],'敌军预备队离开掩体。增援已到，派步兵和火箭炮掩护坦克反击！')
+    phase(g,4,'击毁敌反坦克预备队',[mark(46,100,'反坦克预备队')],m.counterFlank+'增援到位。派步兵和火箭炮掩护坦克反击！')
   },
   tick(g,m){
-    m.bonusMet=remaining(g,m.depots).length===2
     const base=find(g,m.hq)
     // Even if the base guns win both engagements, a road must be inspected.
     if(m.stage===1&&!m.secured){
       m.secured=m.pickets.find(p=>g.entities.some(e=>combat(e)&&near(e,p,5)&&
         ['move','attackMove','patrol'].includes(e.order)))
-      if(m.secured)m.message=m.secured.label+'已接防。突击群清除后立即反击。'
+      if(m.secured){
+        m.picketTime=g.time
+        m.earlyPicket=g.time<=42+1e-6&&!!find(g,m.depots[m.pickets.indexOf(m.secured)])
+        m.bonusMet=m.earlyPicket&&remaining(g,m.depots).length===2
+        if(!m.earlyPicket)m.supply.repairs++
+        m.message=m.secured.label+(m.earlyPicket?'及时接防！重坦归队，反击部队将在此集结。':'清点完毕，重坦未能修复。电报可用一次全线抢修。')
+      }
     }
     if(once(m,'east',g.time>=12))
       m.tanks.push(...wave(g,65,138,'tank tank tankHunter tank',base,'第一路沿东侧公路冲击工棚。把炮兵放在坦克后面！'))
@@ -872,6 +990,7 @@ const kursk={
     }else if(!m.triggered.north&&m.triggered.east)point(m,[mark(26,126,'北侧山口')])
     if(m.stage===1){
       m.progress=(!m.triggered.north?'下一波 '+sec((m.triggered.east?42:12)-g.time):'残敌 '+alive.length+' 辆')
+      if(!m.secured&&g.time<42)m.progress+=' · 接防余 '+sec(42-g.time)
       if(m.triggered.north&&!alive.length){
         if(!m.secured){
           point(m,m.pickets)
@@ -1257,7 +1376,6 @@ const dnieper={
     wave(g,111,22,'tank scout tankHunter rifle',m.hill)
   },
   tick(g,m){
-    m.bonusMet=remaining(g,m.boats).length===2
     if(m.stage===1){
       const landed=g.entities.filter(e=>combat(e)&&e.landedAt&&e.y<98&&near(e,m.beach,12))
       m.progress='河岸集结 '+landed.length+'/8'
@@ -1307,6 +1425,7 @@ const minsk={
         if(g.time<55+i*10)continue
         if(near(truck,m.exit,4)){
           m.leaks.push(truck.id)
+          missed(g,'第 '+(i+1)+' 辆通信车冲过封锁线')
           continue
         }
         if(truck.order==='guard'){
@@ -1516,6 +1635,7 @@ function fieldReport(g,m,o){
 }
 
 function turn(g,m){
+  recordHandOver(g,m)
   const plan=rescueOrders[recoveryFor(m.id)]
   const {rescue,raid,question}=watches[m.id]
   const brief=operationBrief(m.id)
@@ -1990,10 +2110,43 @@ export function createMission(id,difficulty='normal',superWeapons=true){
   }
   if(difficulty==='easy')squad(g,0,hq.x+6,hq.y-2,'tank rocket rocket')
   scripts[id].setup(g,m)
+  protectSites(g)
   for(const e of g.entities)if(e.owner===0&&DEFS[e.type].kind==='building')e.fieldIssued=true
   updateBase(g)
   updateMission(g,0)
   return g
+}
+
+function protectSites(g){
+  const m=g.mission
+  const tag=(id,name)=>{const e=find(g,id);if(e)e.missionSite=name}
+  switch(m.id){
+    case 'dunkirk': tag(m.port,'码头维修站');break
+    case 'ardennes': tag(m.depot,'补给仓库');break
+    case 'arnhem': tag(m.post,'救护所');break
+    case 'britain': m.stations.forEach(id=>tag(id,'防空雷达'));break
+    case 'kursk': m.depots.forEach(id=>tag(id,'前沿快修站'));break
+  }
+}
+
+// v16 stores the original vessel IDs and the two pickets. Never bind their
+// awards to a replacement ship or a newly constructed repair depot.
+export function migrateMission16(g){
+  const m=g.mission,s=m.supply
+  s.relayCap??=provisions[m.difficulty].relayCap
+  s.relayLeft??=s.relayCap
+  s.repairs??=0
+  protectSites(g)
+  if(m.id==='normandy'){
+    m.bonusMet=remaining(g,m.boats).length===2
+    if(!m.bonusMet)m.medalLoss??={at:g.time,text:'读档时已有首批运输船沉没，替补船不计入勋章'}
+  }
+  if(m.id==='kursk'){
+    m.bonus=missionPlans.kursk.bonus
+    // Legacy saves have no arrival timestamp. Honor a completed handover.
+    if(m.secured&&m.earlyPicket==null)m.earlyPicket=true
+    m.bonusMet=!!m.earlyPicket&&remaining(g,m.depots).length===2
+  }
 }
 
 export function updateMission(g,dt=.05){
@@ -2009,23 +2162,45 @@ export function updateMission(g,dt=.05){
   m.dt=dt
   if(m.id==='dunkirk'&&!find(g,m.port))return finish(g,false,'码头维修站被毁，最后一艘船无法靠岸。')
   if(m.id==='ardennes'&&!find(g,m.depot))return finish(g,false,'仓库被毁，增援失去了补给站。')
-  if(m.lastWatch&&m.id==='kursk'&&remaining(g,m.depots).length<2)m.bonusMet=false
-  if(m.id==='moscow'&&home.hp<.75*maxHp(g,home))m.bonusMet=false
+  if(m.id==='normandy'||(m.id==='dnieper'&&!m.lastWatch)){
+    m.bonusMet=remaining(g,m.boats).length===2
+    if(!m.bonusMet)missed(g,'首批第 '+(1+m.boats.findIndex(id=>!find(g,id)))+' 艘运输船沉没，替补船不计入勋章')
+  }
+  if(m.id==='kursk'){
+    const lost=m.depots.findIndex(id=>!find(g,id))
+    if(lost>=0)missed(g,m.pickets[lost].label+'失守')
+    if(g.time>42+1e-6&&!m.earlyPicket)missed(g,'第二路装甲抵达前，未在 42 秒内接防工棚',42)
+    m.bonusMet=!!m.earlyPicket&&lost===-1
+  }
+  if(m.id==='moscow'&&home.hp<.75*maxHp(g,home)){
+    missed(g,'指挥所耐久降至 '+Math.floor(home.hp*100/maxHp(g,home))+'%，低于 75%')
+    m.bonusMet=false
+  }
+  if(!m.lastWatch&&!m.medalLoss){
+    if(m.id==='alamein'&&g.time>180+1e-6)missed(g,'3 分钟内未完成中继站控制',180)
+    if(m.id==='berlin'&&g.time>300+1e-6)missed(g,'5 分钟内未攻克指挥中心',300)
+    if(m.id==='stalingrad'&&m.stage===4&&clock(g,m)>60+1e-6)missed(g,'反攻 60 秒后指挥雷达仍在运作',m.since+60)
+  }
   if(m.id==='britain'){
     const left=remaining(g,m.stations).length
     if(!left)return finish(g,false,'两座雷达站全部沉默，海岸防空网已经失效。')
     m.bonusMet=left===2
+    if(!m.bonusMet)missed(g,(find(g,m.stations[0])?'后方':'海岸')+'雷达站失守')
   }
   if(m.id==='arnhem'&&!m.lastWatch){
     if(m.stage<4&&!find(g,m.post))return finish(g,false,'守军撤离前，救护所失守。')
     const aboard=g.entities.flatMap(e=>e.cargoIds||[])
     if(m.garrison.filter(id=>find(g,id)||aboard.includes(id)).length<6)return finish(g,false,'原守军伤亡过重，已不足六人。')
   }
-  if(m.id==='rhine'&&g.landmarks?.[m.bridgeKey]===0)m.bonusMet=false
+  if(m.id==='rhine'&&g.landmarks?.[m.bridgeKey]===0){
+    missed(g,'铁路桥桥面被炸断')
+    m.bonusMet=false
+  }
   if(m.lastWatch)nightWatch(g,m)
   else if(m.replyBy||m.operation)playOrder(g,m)
   else scripts[m.id].tick(g,m)
   if(m.done)return
+  checkCrossing(g,m)
   if(!m.lastWatch)sendReserves(g,m)
   commandGroups(g,m)
   if(m.sight){

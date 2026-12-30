@@ -23,7 +23,7 @@ export class LanClient {
     this.onError = onError || (() => {});
     this.session = null;
     this.info = null;
-    this.orders = Promise.resolve();
+    this.queue = [];
     this.settings = Promise.resolve();
   }
 
@@ -205,37 +205,63 @@ export class LanClient {
     const session = this.session;
     if (!session || !this.info) return Promise.resolve(false);
     const round = this.info.round;
-    // Coalesce only contiguous unsent moves of the exact same group.
-    // Waypoints, other groups and all production requests form barriers.
-    const key=!cmd.append && ['move','stop'].includes(cmd.kind)&&Array.isArray(cmd.ids)
-      ? [...cmd.ids].sort((a,b)=>a-b).join(',') : '';
-    const tail=this.pendingMove;
-    if(key && tail?.key===key && tail.round===round && tail.session===session){
-      tail.cmd=cmd;
-      if(cmd.kind==='stop')this.pendingMove=null;
-      return this.orders;
-    }
-    const ticket={cmd,key,session,round};
-    this.pendingMove=key && cmd.kind==='move'?ticket:null;
-    this.orders = this.orders.then(async () => {
-      if(this.pendingMove===ticket)this.pendingMove=null;
-      if (session !== this.session || round !== this.info?.round) return false;
-      try {
-        await this.request('order', {...session, round, cmd:ticket.cmd});
-        return true;
-      } catch (error) {
-        if (session === this.session) this.onError(error.message);
-        return false;
+    const queue=this.queue;
+    return new Promise(finish=>{
+      const ticket={cmd,session,round,finish};
+      let at=queue.length;
+      if(['move','stop'].includes(cmd.kind)&&cmd.ids?.length&&!cmd.append){
+        const ids=new Set(cmd.ids);
+        const stop=cmd.kind==='stop';
+        const replaced=[];
+        // Only reorder disjoint squads in the unsent movement suffix.
+        // An overlapping formation, production, or new round is a barrier.
+        for(let i=at-1;i>=0;i--){
+          const q=queue[i], prev=q.cmd;
+          if(q.session!==session||q.round!==round||!prev.ids?.length||
+            !(prev.kind==='move'||stop&&['undoPoint','skipPoint'].includes(prev.kind)))break;
+          if(prev.ids.some(id=>ids.has(id))){
+            if(!prev.ids.every(id=>ids.has(id))||
+              !stop&&(prev.append||prev.ids.length!==ids.size))break;
+            replaced.push(q);
+            queue.splice(i,1);
+            at--;
+          }
+          if(stop)at=i;
+        }
+        if(replaced.length)ticket.finish=value=>{
+          finish(value);
+          for(const q of replaced)q.finish(value);
+        };
+      }
+      queue.splice(at,0,ticket);
+      if(!queue.sending){
+        queue.sending=true;
+        queueMicrotask(()=>this.drain(queue));
       }
     });
-    return this.orders;
+  }
+
+  async drain(queue){
+    while(queue.length){
+      const {session,round,cmd,finish}=queue.shift();
+      if(session!==this.session||round!==this.info?.round){finish(false);continue}
+      try{
+        await this.request('order',{...session,round,cmd});
+        finish(true);
+      }catch(error){
+        finish(false);
+        if(session===this.session)this.onError(error.message);
+      }
+    }
+    queue.sending=false;
   }
 
   clear() {
-    this.session = this.info = this.pendingMove = null;
+    this.session = this.info = null;
+    for(const pending of this.queue.splice(0))pending.finish(false);
     this.stream?.abort();
     save(this.storage, null);
-    this.orders = Promise.resolve();
+    this.queue = [];
     this.settings = Promise.resolve();
   }
 

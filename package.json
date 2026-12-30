@@ -1,6 +1,6 @@
 {
   "name": "rift-coast",
-  "version": "16.0.0",
+  "version": "17.0.0",
   "private": true,
   "type": "module",
   "description": "裂岸行动 · 局域网即时战略",
@@ -32,7 +32,9 @@
     "test:models": "node test/models10-browser.cjs",
     "test:checkpoint": "node test/checkpoint16-browser.cjs",
     "test:gestures": "node test/gestures16-browser.cjs",
-    "test:ui": "npm run test:vision && npm run test:environment && npm run test:combat && npm run test:effects && npm run test:front && npm run test:models && npm run test:field && npm run test:browser && npm run test:coop && npm run test:industry && npm run test:fleet && npm run test:landing && npm run test:operations && npm run test:squad && npm run test:input && npm run test:edges && npm run test:force && npm run test:bridges && npm run test:land && npm run test:specialists && npm run test:countries && npm run test:campaign && npm run test:touch && npm run test:gestures && npm run test:checkpoint",
+    "test:resume": "node test/resume17-browser.cjs",
+    "test:touch17": "node test/touch17-browser.cjs",
+    "test:ui": "npm run test:vision && npm run test:environment && npm run test:combat && npm run test:effects && npm run test:front && npm run test:models && npm run test:field && npm run test:browser && npm run test:coop && npm run test:industry && npm run test:fleet && npm run test:landing && npm run test:operations && npm run test:squad && npm run test:input && npm run test:edges && npm run test:force && npm run test:bridges && npm run test:land && npm run test:specialists && npm run test:countries && npm run test:campaign && npm run test:touch && npm run test:gestures && npm run test:checkpoint && npm run test:resume && npm run test:touch17",
     "build:pages": "node tools/build-pages.mjs",
     "test:pages": "npm run build:pages && node test/pages-browser.cjs"
   },

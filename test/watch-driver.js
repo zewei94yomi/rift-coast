@@ -13,8 +13,8 @@ export function operateWatch(g,command,DEFS){
     // There is no road onto the Dnieper bridgehead. Keep two ferries
     // rotating between the real barracks and a clear landing site.
     const reserve=units.filter(u=>u.y>110)
-    const boats=g.entities.filter(u=>!u.owner&&u.type==='transport')
-    if(boats.length<2&&!p.navyQueue.length)command(g,0,{kind:'train',type:'transport'})
+    const boats=m.id==='dnieper'?g.entities.filter(u=>!u.owner&&u.type==='transport'):[]
+    if(m.id==='dnieper'&&boats.length<2&&!p.navyQueue.length)command(g,0,{kind:'train',type:'transport'})
     for(const ship of boats.filter(e=>e.order==='guard')){
       if(ship.cargoIds.length){
         command(g,0,{kind:'unload',ids:[ship.id],x:m.beach.x,y:m.beach.y})

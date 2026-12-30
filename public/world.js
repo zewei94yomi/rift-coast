@@ -7,7 +7,7 @@ import {storm} from './lightning.js'
 import {touchdown} from './airlift.js'
 import {impact,nuclear,fallingShell,armNuclear,releaseNuclear} from './detonations.js'
 import {teamColors,flagColors,slotName} from './livery.js'
-import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,spottedBy,occupiedSeats,landingPoint,visible,canPlace,sealsRefinery,BEACON_RADIUS,DROP_ZONE_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
+import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,spottedBy,occupiedSeats,landingPoint,visible,canPlace,sealsRefinery,BEACON_RADIUS,activeDropZones,DROP_ZONE_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
 import {drawEntity,drawBeacon,muzzle,prepareModels} from './sprites.js'
 import {Terrain} from './terrain.js'
 import {facing} from './map.js'
@@ -50,16 +50,44 @@ function ellipse(c,x,y,r,fill,stroke,w=1){
   if(fill){c.fillStyle=fill;c.fill()}
   if(stroke){c.strokeStyle=stroke;c.lineWidth=w;c.stroke()}
 }
-function label(c,x,y,z,text,color){
-  c.save()
-  c.translate(x,y);c.scale(1/z,1/z)
-  c.textAlign='center';c.textBaseline='middle'
-  c.font='bold 12px "PingFang SC","Microsoft YaHei",sans-serif'
-  const w=Math.ceil(c.measureText(text).width/2)+8
-  c.fillStyle='#051014d9';c.fillRect(-w,-10,2*w,20)
-  c.fillStyle=color;c.fillRect(-w,-10,2,20);c.fillRect(w-2,-10,2,20)
-  c.fillText(text,0,.5)
-  c.restore()
+// Most combat callouts persist across dozens of frames. Rasterise each at
+// double resolution once instead of measuring and shaping the text per hit.
+const labels=new Map()
+const fieldFont='bold 12px "PingFang SC","Microsoft YaHei",sans-serif'
+function drawLabel(pen,w,text,color){
+  pen.font=fieldFont
+  pen.textAlign='center';pen.textBaseline='middle'
+  pen.fillStyle='#051014d9';pen.fillRect(0,0,2*w,20)
+  pen.fillStyle=color;pen.fillRect(0,0,2,20);pen.fillRect(2*w-2,0,2,20)
+  pen.fillText(text,w,10.5)
+}
+function label(c,x,y,z,text,color,live=false){
+  // Aim warnings change as units enter the blast circle. Keep these on the
+  // active canvas at its native resolution throughout a drag.
+  if(live){
+    c.save()
+    c.font=fieldFont
+    const w=Math.ceil(c.measureText(text).width/2)+8
+    c.translate(x-w/z,y-10/z);c.scale(1/z,1/z)
+    drawLabel(c,w,text,color)
+    c.restore()
+    return
+  }
+  const key=color+'|'+text
+  let stamp=labels.get(key)
+  if(!stamp){
+    stamp=document.createElement('canvas')
+    const pen=stamp.getContext('2d')
+    pen.font=fieldFont
+    const w=Math.ceil(pen.measureText(text).width/2)+8
+    stamp.width=w*4;stamp.height=40
+    pen.scale(2,2)
+    drawLabel(pen,w,text,color)
+    if(labels.size>=64)labels.delete(labels.keys().next().value)
+    labels.set(key,stamp)
+  }
+  const w=stamp.width/(4*z)
+  c.drawImage(stamp,x-w,y-10/z,2*w,20/z)
 }
 
 // The same soft stamps serve every shell and plume. Reusing alpha
@@ -497,6 +525,7 @@ export class World {
     this.finishTime=0
     this.waterAt=(x,y)=>this.terrain.map[Math.floor(x)+this.size*Math.floor(y)]==='water'
     this.budget=0
+    this.recovery=0
     this.throttle=false
     this.shells=new Map()
     this.recoil=new Map()
@@ -681,7 +710,6 @@ export class World {
     this.time=g.time+(this.finishTime||this.fraction*(b.send?this.span:.05))
   }
   fogOfWar(g){
-    this.fog.update(g)
     this.fog.paint(this.c,0,0,40,20)
   }
   buildArea(g,type,interacting=false){
@@ -834,7 +862,13 @@ export class World {
       if(sel&&(e.rally||e.goal)){
         const target=project(e.rally||e.goal)
         c.save();c.setLineDash([7,9]);c.lineDashOffset=-t*24
-        line(c,0,0,target.x-x,target.y-y,'#eafff4ad',1.25/z)
+        line(c,0,0,target.x-x,target.y-y,e.routeBlocked?'#ff914f':'#eafff4ad',1.25/z)
+        if(e.routeBlocked){
+          c.save();c.setLineDash([])
+          const dx=target.x-x,dy=target.y-y,r=6/z
+          for(const sign of [-1,1])line(c,dx-r,dy-r*sign,dx+r,dy+r*sign,'#ff9747',3/z)
+          c.restore()
+        }
         if(e.route?.length){
           let from=target
           for(const point of e.route){
@@ -947,11 +981,16 @@ export class World {
     this.stage.advance(t,v,combatSound,b.send?1.5:settings.speed)
     // Hysteresis avoids changing detail back and forth around a single slow frame.
     if(delta>0&&delta<.16){
-      this.budget=clamp(this.budget+(delta>.038?2:delta<.029?-1:0),0,18)
-      if(this.budget>=12)this.throttle=true
-      else if(this.budget<=2)this.throttle=false
+      // A missed 60 Hz frame lasts 33 ms. Smooth brief bursts and require
+      // a quiet second before turning the fine particles back on.
+      const slow=delta>(this.coarse?.026:.038)
+      this.budget=clamp(this.budget+(slow?2:-.25),0,18)
+      this.recovery=slow?0:this.recovery+delta
+      if(this.budget>=8)this.throttle=true
+      else if(this.budget<=2&&this.recovery>1)this.throttle=false
     }
-    const low=this.throttle||!!b.interacting||!!b.pinch||z<.4
+    const crowded=this.coarse&&(this.effects.length>42||this.alive.length>110&&this.effects.length>16)
+    const low=crowded||this.throttle||!!b.interacting||!!b.pinch||z<.4
     const show=(p,pad=196)=>p.x>v.left-pad&&p.x<v.right+pad&&p.y>v.top-pad&&p.y<v.bottom+pad
     c.setTransform(this.dpr,0,0,this.dpr,0,0)
     c.save()
@@ -1031,7 +1070,7 @@ export class World {
     }
     const list=[]
     for(const e of this.alive){
-      if(!show(project(e),220))continue
+      if(!show(project(e),building(e)||b.selected.has(e.id)?220:DEFS[e.type].infantry?74:130))continue
       const prev=this.history.get(e.id)
       list.push(!prev?e:{...e,
         x:prev.fromX+(prev.x-prev.fromX)*this.fraction,
@@ -1126,14 +1165,13 @@ export class World {
       label(c,p.x,p.y-48-15/z,z,land?'登陆点':'需要陆地空位',land?'#b7ffd6':'#ffbba7')
     }
     this.fieldOrders(b,show,forceHover)
-    const zone=g.control&&g.players[this.owner].dropZone
-    if(zone&&zone.until>g.time&&(b.mode==='drop'||b.mode==='paradrop')){
+    if(g.control&&(b.mode==='drop'||b.mode==='paradrop'))for(const zone of activeDropZones(g,this.owner)){
       const p=project(zone), radius=DROP_ZONE_RADIUS*40*rt2
       c.save()
       c.setLineDash([7/z,6/z])
       ellipse(c,p.x,p.y,radius,'#ff963214','#ffad67bd',1.5/z)
       c.restore()
-      if(show(p,0))label(c,p.x,p.y-30/z,z,'空域恢复 '+Math.ceil(zone.until-g.time)+' 秒','#ffbd78')
+      if(show(p,0))label(c,p.x,p.y-30/z,z,'空域恢复 '+Math.ceil(zone.until-g.time-1e-6)+' 秒','#ffbd78')
     }
     if(SUPPORT[b.mode]&&(b.aim||b.pointer)){
       const target=b.aim||this.from(b.pointer)
@@ -1153,7 +1191,7 @@ export class World {
         const warn=own+allies?'己方 '+own+' · 队友 '+allies:'可伤及友军'
         const info=result!==true?result:'半径 '+d.radius+' 格 · '+warn
         const y=p.y-44/z<v.top+32/z?p.y+44/z:p.y-44/z
-        if(show(p,0))label(c,clamp(p.x,v.left+107/z,v.right-107/z),y,z,info,color)
+        if(show(p,0))label(c,clamp(p.x,v.left+107/z,v.right-107/z),y,z,info,color,true)
       }else if(result!==true){
         const gap=(result.length*6+12)/z,dy=d.radius*20*rt2+16/z
         const x=clamp(p.x,v.left+gap,v.right-gap)

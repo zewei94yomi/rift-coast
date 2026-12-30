@@ -174,7 +174,6 @@
 #detachments{position:absolute;left:calc(var(--pad) + var(--left));bottom:calc(max(var(--pad),var(--bottom)) + var(--cap)*1.08 + 14px);display:flex;gap:3px;padding:4px;z-index:5;background:#051116ed;border:1px solid var(--trim)}
 #match #detachments button{height:44px;min-width:62px;padding:.2em .5em;font-size:14px;gap:.36em}
 #detachments b{font:bold 1em var(--mono);color:#ffe488}
-#detachments:not([hidden])~#toast{visibility:hidden}
 #match #catalog kbd{display:none;position:absolute;top:1px;left:2px;z-index:2;color:#ffffc6;background:#0a191ede;font:700 12px var(--mono);padding:1px 4px;pointer-events:none}
 @media(hover:hover) and (min-height:542px){
   #match #catalog [data-act=produce]:not(:has(.count:not([hidden]))) kbd{display:block}
@@ -233,3 +232,8 @@
 @media(max-width:615px){.key-grid{font-size:11px}.key-grid section{padding-inline:6px}}
 @media(max-height:620px){.key-grid section div{min-height:22px}.key-grid{font-size:12px}}
 #dialog a.new-host{display:block;text-decoration:none;text-align:center;font-size:1.05em;color:#ffecbc;padding:.85em;background:var(--plate);box-shadow:var(--bevel);font-weight:bold}
+
+.turning-points{margin:1em 0;border-left:2px solid var(--edge);background:#08141b99}
+.turning-points div{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.9em;padding:.46em .8em;border-bottom:1px solid #88bed31e;font-size:.92em}
+.turning-points time{font:700 1em var(--mono);color:#ffe59f}
+.turning-points small{font: .92em var(--mono);color:#a2c2c9}

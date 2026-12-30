@@ -112,7 +112,7 @@ function validateOrder(input,size) {
       Number.isSafeInteger(index) && index>=0 && index<32 &&
       (itemId===undefined || Number.isSafeInteger(itemId) && itemId>0) && {kind, queue, index, itemId};
   }
-  if (!['place','move','escort','undoPoint','attackMove','patrol','guard','attack','forceAttack','demolish','engineer','harvest','stop','rally','repair','sell','expand','load','unload'].includes(kind)) return false;
+  if (!['place','move','escort','skipPoint','undoPoint','attackMove','patrol','guard','attack','forceAttack','demolish','engineer','harvest','stop','rally','repair','sell','expand','load','unload'].includes(kind)) return false;
   if (kind !== 'place' && (!Array.isArray(ids) || !ids.length || ids.length > 512 ||
       !ids.every(id => Number.isSafeInteger(id) && id >= 0))) return false;
   if (['place','move','attackMove','patrol','rally','unload'].includes(kind) || x != null || y != null) {
@@ -448,7 +448,7 @@ function snapshot(room, index, views=new Map(), restoring=false) {
     allied(i,owner,g) ? {faction:p.faction, power:p.power, used:p.used} : {});
   const entities = view.entities.map(e=>{
     if (e.owner===owner) return e;
-    const {rally, goal, order, route, following, cargo, gems, cargoTypes, cargoIds, boarding, ...publicUnit} = e;
+    const {rally, goal, order, route, routeBlocked, mineBlocked, unloadBlocked, following, cargo, gems, cargoTypes, cargoIds, boarding, ...publicUnit} = e;
     return publicUnit;
   });
   const flights = view.flights.map(({target,ground,carrier,...flight})=>

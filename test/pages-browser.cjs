@@ -9,7 +9,7 @@ const dist=resolve(__dirname,'../dist')
 const pack=JSON.parse(readFileSync(resolve(dist,'offline-pack.json')))
 const files=new Set([...pack.files.map(f=>f.path),'offline-pack.json','sw.js'])
 const scope='/pages-test/rift-coast/'
-const types={'.webmanifest':'application/manifest+json','.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.json':'application/json','.wav':'audio/wav'}
+const types={'.webmanifest':'application/manifest+json','.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.json':'application/json','.wav':'audio/wav','.mp3':'audio/mpeg'}
 const unexpected=[]
 const server=createServer((req,res)=>{
   const {pathname}=new URL(req.url,'http://localhost')
@@ -99,6 +99,9 @@ async function play(browser,width,height,front,id,offline){
 }
 ;(async()=>{
   for(const file of files)assert.doesNotMatch(file,/^\.*\/|\.dat$|^(?:server\.js|source-audio|respond\.js|assets\/audio\/(?:allies|soviet)\.wav)/)
+  const {recordings}=await import('../public/callbook.js')
+  for(const role of Object.keys(recordings))assert.ok(files.has('assets/radio/'+role+'.mp3'),role)
+  assert.ok(![...files].some(f=>f.startsWith('assets/calls/')))
   const manifest=JSON.parse(readFileSync(resolve(dist,'game.webmanifest')))
   assert.equal(manifest.start_url,'./')
   assert.equal(manifest.scope,'./')

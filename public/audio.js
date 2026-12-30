@@ -118,10 +118,11 @@ function playLine(msg){
 }
 // Load only the selected speakers, with bounded audio memory on mobile.
 const loading=new Map(),cache=[]
-export function warmRole(faction,type){loadRole(faction+type)}
+export function warmRole(faction,type){return loadRole(faction+type)}
 function loadRole(role){
-  if(!context||!role||samples[role]||loading.has(role)||settings.mute||!settings.voice)return
-  const get=fetch('assets/calls/'+role+'.wav',{priority:'high'}).then(r=>{
+  if(!context||!role||samples[role]||settings.mute||!settings.voice)return
+  if(loading.has(role))return loading.get(role)
+  const get=fetch('assets/radio/'+role+'.mp3',{priority:'high'}).then(r=>{
     if(!r.ok)throw Error('voice unavailable')
     return r.arrayBuffer()
   }).then(b=>context.decodeAudioData(b)).then(buffer=>{
@@ -130,6 +131,7 @@ function loadRole(role){
     if(transmission?.role===role)playLine(transmission)
   }).catch(()=>{}).finally(()=>loading.delete(role))
   loading.set(role,get)
+  return get
 }
 export function respond(faction,type,title,action='select',arrival=false){
   if(document.hidden||transmission?.priority>=2)return

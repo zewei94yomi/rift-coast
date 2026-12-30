@@ -200,6 +200,11 @@ test('an automatic harvester resumes work after complete depletion and deposits 
   run(g,60)
   assert.ok(truck.cargo>0)
   run(g,700)
-  assert.equal(g.players[0].stats.income,300)
+  // Partial loads now come home before a long trip to another field.
+  // Require the full old payout and account for every regrown credit.
+  const income=g.players[0].stats.income
+  const drills=new Set(g.ores.filter(o=>o.kind==='gold').map(o=>o.field)).size
+  assert.ok(income>=300)
+  assert.equal(income+truck.cargo+g.ores.reduce((sum,o)=>sum+o.amount,0),drills*400)
   assert.equal(truck.order,'harvest')
 })

@@ -6,7 +6,7 @@ import {contact} from './contact.js'
 import {updateMission} from './missions.js'
 import {missionHud} from './story.js'
 import {COUNTRIES,allowedSpecial,countryOf} from './countries.js'
-import {acceptsTarget,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, canProduce, step, command, SUPPORT, canSupport, expeditionLiftLock, defFor, productionRate, queueFor, side, allied, expansionSite, superFor} from './sim.js'
+import {acceptsTarget,activeDropZones,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, canProduce, step, command, SUPPORT, canSupport, expeditionLiftLock, defFor, productionRate, queueFor, side, allied, expansionSite, superFor} from './sim.js'
 import {MINIATURES,drawIcon} from './sprites.js'
 import {icon, button} from './icons.js'
 import {teamColors,teamName,slotName} from './livery.js'
@@ -50,7 +50,7 @@ const queueNames={build:'建造',defense:'防御',unit:'步兵',vehicle:'载具'
 const rallyTypes=['barracks','factory','airfield','shipyard']
 const tabFor=type=>types.defense.includes(type)?'defense':queueFor(type)
 const multiplier=n=>Number(n.toFixed(2))+'×'
-const names={route:'路线',undoPoint:'撤点',demolish:'破障',paradrop:'伞降',load:'接兵',unload:'登陆',follow:'跟随',expand:'展开',rush:'抢站',attackMove:'突击',guard:'警戒',stop:'停止',patrol:'巡逻',move:'移动',rally:'集结',sell:'出售',repair:'维修',harvest:'采矿',close:'取消',box:'框选'}
+const names={skipPoint:'跳过',route:'路线',undoPoint:'撤点',demolish:'破障',paradrop:'伞降',load:'接兵',unload:'登陆',follow:'跟随',expand:'展开',rush:'抢站',attackMove:'突击',guard:'警戒',stop:'停止',patrol:'巡逻',move:'移动',rally:'集结',sell:'出售',repair:'维修',harvest:'采矿',close:'取消',box:'框选'}
 export const clock=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>(''+n).padStart(2,'0')).join(':')
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 const center=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2})
@@ -130,8 +130,9 @@ export class Battle {
     $('control').hidden=!g.control
     $('orders').innerHTML=''
     $('groups').innerHTML=Array.from({length:5},(_,i)=>`<button title="长按保存编队 ${i+1}" data-act="group" data-value="${i+1}">${i+1}<b></b></button>`).join('')
-    $('groups').insertAdjacentHTML('beforeend','<button hidden id="findMCV" title="定位基地车 (H)" data-act="locateMCV" aria-label="定位基地车">'+icon('expand')+'<span>基地车</span></button>')
-    $('groups').insertAdjacentHTML('beforeend','<button hidden id="findFerry" title="定位运输船 (J)" data-act="locateFerry" aria-label="定位运输船">'+icon('navy')+'<span>运兵</span></button>')
+    $('groups').insertAdjacentHTML('beforeend','<div id="locators"><button data-act="locators" aria-label="展开或收起载具定位" aria-expanded="true">‹</button></div>')
+    $('locators').insertAdjacentHTML('beforeend','<button hidden id="findMCV" title="定位基地车 (H)" data-act="locateMCV" aria-label="定位基地车">'+icon('expand')+'<span>基地车</span></button>')
+    $('locators').insertAdjacentHTML('beforeend','<button hidden id="findFerry" title="定位运输船 (J)" data-act="locateFerry" aria-label="定位运输船">'+icon('navy')+'<span>运兵</span></button>')
     $('quick').innerHTML=button('base','基地')+button('all','全军')+button('box','框选')
     $('quick').querySelector('[data-act=all]').title='全军 (Q) · 点按可按兵种筛选'
     $('queues').innerHTML=Object.keys(queueNames).map(k=>`<div class="line" id="line-${k}"><button data-act="queue" data-value="${k}"><i></i><b></b><em></em><span></span></button><button data-act="cancel" data-value="${k}" aria-label="取消${queueNames[k]}队首">${icon('close')}</button></div>`).join('')
@@ -184,6 +185,8 @@ export class Battle {
     this.edges?.release()
     this.ctrlHeld=false
     this.groupPress=null;this.touchCard=null;this.draggingCatalog=false
+    if(this.mapDrag?.targeting)this.aim=null
+    this.mapDrag=null
     this.inertia=null;this.interacting=false
     $('gesture').hidden=true
     this.pointers.clear();this.keys.clear();this.drag=this.box=this.pinch=this.pointer=null
@@ -331,7 +334,8 @@ export class Battle {
     $('placement').hidden=!block
     $('orders').hidden=$('quick').hidden=block
     $('quick').querySelector('[data-act=box]').classList.toggle('active',this.mode==='box')
-    const key=[this.place,this.mode,e?.id,e?.missionLabel,units.length,!!e?.repairing,e&&building(e)&&['attack','demolish'].includes(e.order)].join('/')
+    const stuck=units.filter(u=>u.routeBlocked)
+    const key=[this.place,this.mode,e?.id,e?.missionSite,e?.missionLabel,units.length,!!stuck.length,!!e?.repairing,e&&building(e)&&['attack','demolish'].includes(e.order)].join('/')
     if(key!==this.orderKey){
       this.orderKey=key
       $('orders').scrollLeft=0
@@ -345,7 +349,7 @@ export class Battle {
           actions=rallyTypes.includes(e.type)?['rally','repair']:['repair']
           if(['attack','demolish'].includes(e.order))actions.unshift('stop')
           if(e.type==='airfield'&&this.country==='usa')actions.unshift('paradrop')
-          if(e.type!=='hq')actions.push('sell')
+          if(e.type!=='hq'&&!e.missionSite)actions.push('sell')
         }else if(units.every(u=>u.type==='engineer'))actions=['stop']
         else if(units.every(u=>u.type==='harvester')) actions=['harvest','stop']
         else if(units.length===1&&e.type==='transport')actions=['load','unload','follow','stop']
@@ -355,10 +359,11 @@ export class Battle {
           actions.push('demolish')
         }
         if(!building(e))actions=this.mode==='route'?['route','undoPoint','stop']:[...actions,'route']
-        $('orders').innerHTML=`<div class="summary"><b>${units.length===1?(e.missionProtected?icon('convoy')+(e.missionLabel||'任务车'):this.def(e.type).name):`已选择 ${units.length}`}</b><small></small></div>`+
+        if(stuck.length)actions.unshift('skipPoint')
+        $('orders').innerHTML=`<div class="summary"><b>${units.length===1?e.missionSite||(e.missionProtected?icon('convoy')+(e.missionLabel||'任务车'):this.def(e.type).name):`已选择 ${units.length}`}</b><small></small></div>`+
           [...actions,'close'].map(a=>button(a,a==='route'&&this.mode==='route'?'完成':a==='repair'&&e.repairing?'停止维修':names[a],a==='rush'?'tower':a==='paradrop'?'drop':a)).join('')
         for(const btn of $('orders').querySelectorAll('button')){
-          const hint={route:'路线 · 追加路点或点友军护送 (Shift + R)',undoPoint:'撤回最后一个路点',attackMove:'突击 · 点地沿途交战，点敌锁定攻击 (E)',demolish:'破障 · 只攻击树木或桥面',guard:'警戒 · 留守并响应附近建筑求援 (G)',stop:'停止 · 取消当前指令 (X)'}[btn.dataset.act]
+          const hint={skipPoint:'跳过受阻路点 · 仅对受阻部队生效',route:'路线 · 追加路点或点友军护送 (Shift + R)',undoPoint:'撤回最后一个路点',attackMove:'突击 · 坦克遇敌停车，清场继续。点敌锁定 (E)',demolish:'破障 · 只攻击树木或桥面',guard:'警戒 · 留守并响应附近建筑求援 (G)',stop:'停止 · 取消当前指令 (X)'}[btn.dataset.act]
           if(hint)btn.title=hint
         }
         $('orders').querySelector(`[data-act="${this.mode}"]`)?.classList.add('active')
@@ -370,6 +375,8 @@ export class Battle {
       if(btn)btn.classList.toggle('can-expand',!!this.site)
     }else this.site=null
     const el=$('orders').querySelector('small')
+    if(el&&stuck.length)return label(el,units.length===1?'路线受阻 · 待开路':stuck.length+' 支受阻')
+    if(el&&units.length===1&&e.mineBlocked)return label(el,'无路采矿')
     if(units.length===1&&e.type==='transport'&&el){
       const used=occupiedSeats(e)
       const title=e.order==='loading'?'接兵中':e.order==='unload'?'登陆中':used?'载员':'空舱'
@@ -489,6 +496,10 @@ export class Battle {
     const stranded=mine.find(u=>u.unloadBlocked)
     if(stranded&&!this.harvestBlocked)this.toast('矿车无路卸货 · 打开矿厂入口或另建矿厂',3400)
     this.harvestBlocked=!!stranded
+    const noMine=mine.some(u=>u.mineBlocked),noPath=mine.some(u=>u.routeBlocked)
+    if(noMine&&!this.noMine)this.toast('矿车无路采矿 · 打通道路或指定其他矿区',3400)
+    if(noPath&&!this.noPath)this.toast('路线受阻 · 可修桥、改令或跳过受阻路点',3400)
+    this.noMine=noMine;this.noPath=noPath
     $('findMCV').hidden=!mine.some(u=>u.type==='mcv'&&!u.missionProtected)
     for(const el of $('groups').querySelectorAll('[data-act=group]')){
       const n=el.dataset.value
@@ -592,7 +603,7 @@ export class Battle {
       line.hidden=!item
       const speed=productionRate(g,this.player,item?.type||types[k][0])
       const summary=item?this.def(item.type).name+(list.length>1?' +'+(list.length-1):''):queueNames[k]
-      label(line.querySelector('b'),summary)
+      label(line.querySelector('b'),deploy?(item.type==='radar'?'雷达':this.def(item.type).name):summary)
       label(line.querySelector('em'),speed&&speed!==1?multiplier(speed):'')
       line.querySelector('em').classList.toggle('slow',speed<1)
       const struck=item&&!speed&&mine.some(e=>e.type===this.def(item.type).producer&&e.hp>0&&e.disabledUntil>g.time)
@@ -604,6 +615,7 @@ export class Battle {
       line.lastElementChild.disabled=!item
       const manage=line.querySelector('.manage')
       manage.hidden=!deploy||list.length<2
+      if(!manage.hidden&&manage.dataset.count!==String(list.length))manage.dataset.count=list.length
     }
     if(this.queueOpen)this.drawQueue()
     const queue=me[this.line+'Queue']||[]
@@ -635,7 +647,9 @@ export class Battle {
       const cross=el.nextElementSibling
       cross.hidden=!q
       el.querySelector('.count').hidden=!q
-      label(el.querySelector('.count'),t===ready?(q>1?'部署 '+q:'部署'):q)
+      const badge=el.querySelector('.count')
+      label(badge,t===ready?(q>1?'部署 '+q:'部署'):q)
+      if(t===ready&&badge.dataset.count!==String(q))badge.dataset.count=q
       const sweep=el.querySelector('.sweep'),current=queue[0]
       sweep.hidden=!q||t===ready
       if(!sweep.hidden){
@@ -737,6 +751,11 @@ export class Battle {
         this.mode=this.mode==='route'?null:'route'
         if(this.mode)this.toast('点地追加路线 · 点友军跟随 · 完成后继续行军',3800)
         this.orders();return
+      case 'skipPoint':{
+        const ids=this.selection.filter(u=>u.routeBlocked).map(u=>u.id)
+        if(ids.length&&this.issue({kind:'skipPoint',ids})){this.orders();sound('order')}
+        return
+      }
       case 'undoPoint':
         if(this.mode==='route')this.issue({kind:'undoPoint',ids:[...this.selected]})
         return
@@ -775,6 +794,13 @@ export class Battle {
         if(this.lastPing){this.follow=null;w.cam=project(this.lastPing)}
         return
       case 'branch':return this.selectBranch(value)
+      case 'locators':{
+        const toggle=$('locators').firstElementChild
+        const closed=$('locators').classList.toggle('closed')
+        toggle.setAttribute('aria-expanded',String(!closed))
+        label(toggle,closed?'›':'‹')
+        return
+      }
       case 'locateFerry':{
         const ships=this.mine.filter(e=>e.type==='transport')
         if(!ships.length)return this.toast('从海军栏生产两栖运输船')
@@ -877,7 +903,7 @@ export class Battle {
       }
       case 'beacon':
         w.cam=project(this.g.beacon)
-        this.toast(stationTip(this.g.beacon,this.side),4600)
+        this.toast(stationTip(this.g.beacon,this.side,this.g.mission?.supply),4600)
         break
       case 'rush':{
         const ids=this.selection.filter(e=>friendly(e)&&!DEFS[e.type].naval).map(e=>e.id)
@@ -908,9 +934,9 @@ export class Battle {
         this.aim=this.place=this.ghost=null
         this.mode=this.mode===value?null:value
         if(this.mode){
-          const zone=this.g.control&&this.me.dropZone
+          const zones=activeDropZones(this.g,this.player)
           const lift=value==='drop'||value==='paradrop'
-          const note=lift&&zone?.until>this.g.time?' · 上次投送区恢复中，请选 8 格外':
+          const note=lift&&zones.length?' · '+zones.length+' 处空域冷却中，避开标记或等 '+Math.ceil(zones[0].until-this.g.time-1e-6)+' 秒':
             lift&&this.g.mission?.supply?' · 余 '+this.g.mission.supply.lifts+' 架次':''
           this.toast(d.desc+note)
         }
@@ -961,6 +987,7 @@ export class Battle {
         }
         break
       case 'confirm':
+        if(this.mapDrag)return
         if(this.mode==='unload')return this.disembark(this.aim||(this.pointer?w.from(this.pointer):null))
         if(SUPPORT[this.mode])return this.cast(this.aim||(this.pointer?w.from(this.pointer):null))
         if(!this.ghost){this.toast('轻点基地附近的空地预览');break}
@@ -968,21 +995,55 @@ export class Battle {
         break
       case 'demolish':case 'box':case 'attackMove':case 'patrol':case 'rally':case 'harvest':
         this.mode=this.mode===key?null:key
-        if(this.mode)this.toast(({box:'拖动框选部队',attackMove:'突击 · 点地沿途交战，点敌锁定攻击',demolish:'破障 · 只攻击树木或桥面'})[key]||names[key]+' · 选择目标位置')
+        if(this.mode)this.toast(({box:'拖动框选部队',attackMove:'突击 · 坦克遇敌停车，清场继续。点敌锁定',demolish:'破障 · 只攻击树木或桥面'})[key]||names[key]+' · 选择目标位置')
         this.orders()
         break
       case 'stop':case 'guard':case 'repair':case 'sell':
+        if(key==='sell'&&this.selection.some(e=>e.missionSite))return this.toast('任务建筑必须保留')
         if(key==='sell'&&this.sellUntil<performance.now()){this.sellUntil=performance.now()+2800;this.toast('再次点击出售确认拆除');break}
         this.sellUntil=0
         if(this.issue({kind:key,ids:[...this.selected]})){sound('order');if(key==='guard'||key==='patrol')this.answer('select')}
         this.mode=null;break
     }
   }
+  // Preview a missile's actual footprint before accepting a launch. Use
+  // the same centre/radius test as the renderer, including team allies.
+  strikePreview(p){
+    if(this.mode!=='super'||!this.super.friendlyFire)return ''
+    const hit=this.g.entities.filter(u=>u.hp>0&&allied(this.player,u.owner,this.g)&&dist(u,p)<=this.super.radius+1e-9)
+    if(!hit.length)return ''
+    const kinds=new Map()
+    for(const u of hit){
+      const name=(u.owner===this.player?'':'友军')+(u.missionSite||defFor(this.g,u.owner,u.type).name)
+      kinds.set(name,(kinds.get(name)||0)+1)
+    }
+    const summary=[...kinds].slice(0,3).map(([name,n])=>name+(n>1?' ×'+n:'')).join('、')
+    return '将误伤 '+summary+(kinds.size>3?'等':'')+' · 共 '+hit.length+' 个'
+  }
+  setTarget(p){
+    this.aim=p
+    const warning=this.strikePreview(p)
+    if(warning){
+      this.world.cam=project(p)
+      this.toast(warning+' · 确认将发射',4200)
+    }else if(this.strikeWarning&&$('toast').textContent.startsWith('将误伤'))$('toast').hidden=true
+    this.strikeWarning=warning
+  }
   cast(p){
     if(!p)return this.toast('轻点视野内的目标位置预览')
     const {x,y}=p,kind=this.mode
     const ok=canSupport(this.g,this.player,kind,x,y)
     if(ok!==true){this.toast(ok);sound('warn');return}
+    const pos=this.world.to(p)
+    const hidden=pos.x<0||pos.y<0||pos.x>this.world.w||pos.y>this.world.h
+    const warning=this.strikePreview(p)
+    if(hidden||warning&&(p!==this.aim||warning!==this.strikeWarning)){
+      this.world.cam=project(p)
+      this.setTarget(p)
+      if(!warning)this.toast('已返回落点 · 再次确认后发射')
+      sound('warn')
+      return
+    }
     if(this.issue({kind,x,y})){
       this.aim=this.mode=null
       this.lastHUD=-1
@@ -1034,7 +1095,7 @@ export class Battle {
       sound('order')
       if(kind==='harvest')this.answer('job','harvester')
       else if(forced||kind.startsWith('attack')){
-        const lead=units.find(u=>this.def(u.type).range>0&&(!target||acceptsTarget(u,target)))
+        const lead=units.find(u=>this.def(u.type).range>0&&(!target||acceptsTarget(u,target,this.g)))
         if(lead)this.answer('attack',lead.type)
       }else if(['move','patrol'].includes(kind))this.answer('move',units[0].type)
       if(units.some(u=>vehicle(u.type)))sound('diesel')
@@ -1069,9 +1130,8 @@ export class Battle {
       return
     }
     if(SUPPORT[this.mode]){
-      this.aim=touch?location:null
       if(!touch)this.cast(location)
-      else sound('select')
+      else {this.setTarget(location);sound('select')}
       return
     }
     if(this.place){
@@ -1120,7 +1180,7 @@ export class Battle {
         return
       }
     }
-    if(this.mode==='box')this.mode=null
+    if(this.mode==='box')return
     if(right||this.mode)return this.order(location,hit,force)
     if(owned){
       if(touch&&hit.type==='transport'&&this.selection.some(u=>seats(u.type)))return this.board(hit,this.selection)
@@ -1288,6 +1348,7 @@ export class Battle {
       const d=this.drag=drag(p,e.timeStamp,touch,dismiss||e.button===1||touch&&this.mode!=='box')
       if(dismiss){d.braking=true;return}
       d.startedAt=e.timeStamp
+      d.boxMode=this.mode==='box'&&e.button===0
       d.add=e.shiftKey;d.right=e.button===2;d.braking=braking
       d.force=!touch&&d.right&&e.ctrlKey
       if(!this.place&&(!this.mode||this.mode==='attackMove')&&this.selected.size&&e.button!==1){
@@ -1378,7 +1439,23 @@ export class Battle {
       this.interacting=false
       const d=this.drag
       this.box=this.drag=null
-      if(!d||d.precise||d.toggled||e.type!=='pointerup')return
+      if(!d||d.toggled||e.type!=='pointerup')return
+      if(d.precise){
+        this.precisionTarget(point(e))
+        if(SUPPORT[this.mode])this.setTarget(this.aim)
+        return
+      }
+      // A box gesture never falls through to tap-to-move, even if the last
+      // sample was coalesced or another finger disabled selection meanwhile.
+      if(d.boxMode){
+        if(this.mode!=='box')return
+        d.p=point(e)
+        if(Math.abs(d.a.x-d.p.x)<7||Math.abs(d.a.y-d.p.y)<7){
+          this.toast('拖出选框选择部队 · 轻点框选可退出',1600)
+          return
+        }
+        d.moved=true
+      }
       // Mobile browsers can coalesce a quick swipe into just down and up.
       // Apply the missing displacement and never issue a tap-to-move order.
       if(d.touch&&d.pan){
@@ -1421,7 +1498,6 @@ export class Battle {
     for(const event of ['pointerup','pointercancel','lostpointercapture'])this.listen(c,event,finish)
     this.listen(c,'pointerleave',()=>{this.pointer=null;this.hover=null;contact(this,null)})
     const theatre=$('theatre')
-    let dragMap
     const inspect=(e)=>{
       if(this.pinging)return
       const p=this.chartMap.point(e.clientX,e.clientY)
@@ -1432,37 +1508,69 @@ export class Battle {
       if(!e.isPrimary)return
       e.preventDefault()
       theatre.setPointerCapture(e.pointerId)
-      dragMap=e.pointerId
+      this.mapDrag={id:e.pointerId,targeting:!this.pinging&&!!(this.mode==='unload'||SUPPORT[this.mode])}
       inspect(e)
     })
-    this.listen(theatre,'pointermove',e=>{if(dragMap===e.pointerId)inspect(e)})
-    this.listen(theatre,'pointercancel',()=>{dragMap=null})
+    this.listen(theatre,'pointermove',e=>{if(this.mapDrag?.id===e.pointerId)inspect(e)})
+    const cancelMap=e=>{
+      if(this.mapDrag?.id!==e.pointerId)return
+      if(this.mapDrag.targeting)this.aim=null
+      this.mapDrag=null
+    }
     this.listen(theatre,'pointerup',e=>{
-      if(dragMap!==e.pointerId)return
-      dragMap=null
+      if(this.mapDrag?.id!==e.pointerId)return
+      this.mapDrag=null
       if(this.pinging){
         const target=this.chartMap.point(e.clientX,e.clientY)
         if(this.issue({kind:'ping',...target})){
           sound('order')
           this.toast('已发送集结标记 · 仅队友可见')
         }
-      }else inspect(e)
+      }else{
+        inspect(e)
+        if(SUPPORT[this.mode])this.setTarget(this.aim)
+      }
       this.chart(false)
     })
     const small=$('mini')
-    const moveMap=e=>{
-      this.follow=null
-      this.inertia=null
+    // On radar a drag scouts; only a short tap may dispatch troops. For
+    // strike/landing previews the final pointer-up sample owns the aim.
+    const moveMap=(e,end=false)=>{
+      const d=this.mapDrag
+      if(d?.id!==e.pointerId)return
+      if(end)this.mapDrag=null
+      if(d.mode!==this.mode)return
+      if(dist(d.a,point(e))>=7)d.moved=true
       const p=this.mini.point(e.clientX,e.clientY)
-      if(SUPPORT[this.mode]||this.mode==='unload'){
-        if(e.button===2)return this.cancel()
+      if(d.targeting){
+        if(d.right){if(end)this.cancel();return}
         w.cam=project(p)
-        if(e.pointerType!=='mouse'||this.mode==='unload')this.aim=p
-      }else if(e.button===2||this.mode&&this.mode!=='box')this.order(p)
-      else w.cam=project(p)
+        if(end)this.setTarget(p)
+        else this.aim=p
+      }else if(d.moved||!d.right&&(!this.mode||this.mode==='box')){
+        w.cam=project(p)
+      }else if(end){
+        this.tap(w.to(p),e.pointerType!=='mouse',d.right,d.add)
+      }
     }
-    this.listen(small,'pointerdown',e=>{small.setPointerCapture(e.pointerId);moveMap(e)})
-    this.listen(small,'pointermove',e=>{if(e.buttons===1&&small.hasPointerCapture(e.pointerId))w.cam=project(this.mini.point(e.clientX,e.clientY))})
+    this.listen($('radar'),'pointerdown',e=>{
+      if(this.mapDrag||![0,2].includes(e.button))return
+      // Chrome may redirect a touch near the radar's bottom-right corner
+      // to the expand key. Trust its visible bounds, not touch adjustment.
+      if(e.target!==small){
+        if(e.pointerType!=='touch'||!e.target.closest('#chartToggle'))return
+        const {left,top,right,bottom}=$('chartToggle').getBoundingClientRect()
+        if(inside(e.clientX,left,right)&&inside(e.clientY,top,bottom))return
+        e.preventDefault()
+      }
+      this.follow=this.inertia=null
+      small.setPointerCapture(e.pointerId)
+      this.mapDrag={id:e.pointerId,a:point(e),mode:this.mode,targeting:!!(SUPPORT[this.mode]||this.mode==='unload'),right:e.button===2,add:e.shiftKey}
+      moveMap(e)
+    })
+    this.listen(small,'pointermove',e=>moveMap(e))
+    this.listen(small,'pointerup',e=>moveMap(e,true))
+    for(const map of [small,theatre])for(const type of ['pointercancel','lostpointercapture'])this.listen(map,type,cancelMap)
     const groups=$('groups')
     this.listen(groups,'pointerdown',e=>{
       const button=e.target.closest('[data-act=group]')
@@ -1511,7 +1619,9 @@ export class Battle {
     },{capture:true})
     this.listen(cat,'pointerdown',e=>{
       const cancel=e.target.closest('[data-act=cancelOne]'),el=cancel||card(e)
-      if(!el||!e.isPrimary)return
+      // Primary touch is device-wide. A thumb on the field must not
+      // suppress the single independent production gesture in the catalog.
+      if(!el||this.touchCard||!e.isPrimary&&!(e.pointerType==='touch'&&this.pointers.size===1))return
       const type=cancel?el.dataset.item:el.dataset.value
       if(e.button===2)return this.cancelOne(type)
       if(e.button!==0)return
@@ -1595,7 +1705,8 @@ export class Battle {
       const mine=e.owner===this.player,friend=e.kind==='capture'?e.owner===this.side:allied(e.owner,this.player,g)
       if(e.kind==='capture'){
         radio(friend?'capture':'lost',2)
-        this.toast(friend?'已占站 · 每 5 秒多收 $60，攒够空投只需 20 秒':'敌军控制了中继站 · 选中部队后点抢站')
+        const held=g.mission?.supply?'已占站 · 本阶段余 $'+g.mission.supply.relayLeft+' · 支援每秒 +3':'已占站 · 每 5 秒多收 $60，攒够空投只需 20 秒'
+        this.toast(friend?held:'敌军控制了中继站 · 选中部队后点抢站')
         continue
       }
       if(e.kind==='super'){

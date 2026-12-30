@@ -38,10 +38,10 @@ for(const folder of ['assets','assets/insignia','assets/audio','assets/story']){
     load(folder+'/'+filename)
   }
 }
-if(!lstatSync(join(source,'assets/calls')).isDirectory())throw Error('Invalid voice directory')
+if(!lstatSync(join(source,'assets/radio')).isDirectory())throw Error('Invalid voice directory')
 for(const role of Object.keys(recordings).sort()){
   if(!/^[\w-]+$/.test(role))throw Error('Unknown voice key')
-  load('assets/calls/'+role+'.wav')
+  load('assets/radio/'+role+'.mp3')
 }
 
 const preload=Array.from(modules).map(m=>'<link rel="modulepreload" href="'+m+'">').join('\n  ')

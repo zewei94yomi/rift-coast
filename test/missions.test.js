@@ -105,7 +105,9 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
       if(m.lastWatch){
         if((fresh||g.time>=next)&&m.lastWatch.task){
           operateWatch(g,command,DEFS)
-          next=g.time+6
+          // Shorter intervals let the vanguard react to flanking fire at the
+          // exposed dual objectives, without granting extra units or funds.
+          next=g.time+(difficulty==='hard'&&['dunkirk','britain','alamein'].includes(id)?4:6)
         }
       }else if((fresh||g.time>=next)&&army(g).length){
         next=g.time+5
@@ -191,6 +193,9 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
           if(m.stage===2){
             if(fresh){
               advance(g,2)
+              // The first two craft are needed after the fighting. Pull
+              // them out of the beachhead instead of parking under fire.
+              send(g,g.entities.filter(e=>m.boats.includes(e.id)),{x:21,y:136},'move')
               send(g,army(g).filter(e=>e.landedAt),m.marker)
               assert.equal(command(g,0,{kind:'paradrop',x:58.5,y:84.5}),true)
             }
@@ -206,13 +211,21 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
           const hq=g.entities.find(e=>e.id===m.hq)
           if(hq.hp<2950&&!hq.repairing)command(g,0,{kind:'repair',ids:[hq.id]})
           if(m.triggered.snow)send(g,army(g).slice(-4),m.marker)
-          else send(g,army(g),{x:20,y:148})
+          else send(g,army(g),{x:18,y:149})
         }
         else if(id==='berlin'&&m.stage===5){
           if(g.players[0].charge>=80)command(g,0,{kind:'barrage',x:145,y:27})
           send(g,army(g),m.marker)
         }
-        else if(id==='kursk'&&m.stage===1)send(g,army(g),m.secured?{x:21,y:140}:m.pickets[0])
+        else if(id==='kursk'&&m.stage===1){
+          const troops=army(g)
+          if(!m.secured)send(g,troops.slice(0,3),m.pickets[0])
+          else if(g.time<42)send(g,troops,{x:21,y:140})
+          else{
+            if(!m.usedAid&&g.time>57)callReserves(g)
+            send(g,troops,m.marker)
+          }
+        }
         else if(id==='stalingrad'&&m.stage===1){
           if(fresh){
             const units=army(g)
@@ -229,6 +242,7 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
     assert.equal(g.winner,0,outcome)
     assert.equal(m.bonusMet,true,outcome)
     assert.ok(!m.escaped,outcome)
+    assert.deepEqual(m.routeReward.types,crossroads[id].paths[route].help.split(' '),outcome)
     assert.ok(m.done&&m.reason)
     assert.equal(m.reason,closingWire(id,m.lastWatch.task.kind))
     assert.equal(m.route,route)
@@ -271,9 +285,10 @@ test('defensive missions require active play and pressure the player',()=>{
   }
 })
 
-test('a sold port or lost initial HQ ends the mission even if other structures survive',()=>{
+test('a destroyed port or lost initial HQ ends the mission even if other structures survive',()=>{
   const g=createMission('dunkirk')
-  assert.equal(command(g,0,{kind:'sell',ids:[g.mission.port]}),true)
+  assert.match(command(g,0,{kind:'sell',ids:[g.mission.port]}),/任务/)
+  g.entities.find(e=>e.id===g.mission.port).hp=0
   advance(g,.05)
   assert.equal(g.winner,1)
   assert.match(g.mission.reason,/码头/)
@@ -325,7 +340,8 @@ test('a radio choice does not suspend the loss condition on the port',()=>{
   for(let i=0;i<2;i++)send(g,[scouts[i]],m.markers[i],'move')
   advance(g,32)
   assert.equal(selectRoute(g,1),true)
-  assert.equal(command(g,0,{kind:'sell',ids:[m.port]}),true)
+  assert.match(command(g,0,{kind:'sell',ids:[m.port]}),/任务/)
+  g.entities.find(e=>e.id===m.port).hp=0
   advance(g,.1)
   assert.equal(g.winner,1)
   assert.match(m.reason,/码头/)
@@ -403,7 +419,10 @@ test('the railway crossing cannot be captured by tanks without an engineer',()=>
 
 test('losing both British radar posts ends the interception even if the HQ is intact',()=>{
   const g=createMission('britain')
-  for(const id of g.mission.stations)assert.equal(command(g,0,{kind:'sell',ids:[id]}),true)
+  for(const id of g.mission.stations){
+    assert.match(command(g,0,{kind:'sell',ids:[id]}),/任务/)
+    g.entities.find(e=>e.id===id).hp=0
+  }
   advance(g,.1)
   assert.equal(g.winner,1)
   assert.match(g.mission.reason,/雷达/)

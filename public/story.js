@@ -4,11 +4,11 @@ import {dispatches,latest,isWatch,roll,trace,homecoming} from './ledger.js'
 import {playReel,still,plate} from './reel.js'
 import {routeBrief} from './last-watch.js'
 import {crossroads} from './crossroads.js'
-import {operationBrief,rearguards,fieldDilemma,missionPlans,selectRoute,fieldCalls,fieldTeams,forwardTeams,createMission,requisitions,callReserves} from './missions.js'
+import {operationBrief,rearguards,fieldDilemma,missionPlans,selectRoute,fieldCalls,fieldTeams,forwardTeams,createMission,requisitions,callReserves,teamPreview,repairTeams} from './missions.js'
 import {icon} from './icons.js'
 import {sound,storySound,settings} from './audio.js'
 import {COUNTRIES} from './countries.js'
-import {DEFS} from './sim.js'
+import {defFor,DEFS} from './sim.js'
 import {project} from './world.js'
 import {preview} from './minimap.js'
 
@@ -135,7 +135,7 @@ export const chapters={
   story:'六月还齐腰高的麦子已经被压成两条宽路。米沙沿公路布下两座抢修工棚。他给车组的承诺很简单，能拖回来，就能再开出去。',
   voice:'履带声，两个方向！让坦克散开，等他们靠近。',
   order:'接防任一工棚，阻击两路装甲，歼灭反坦克预备队。',
-  tip:'让步兵打头阵，伤车退回快修站。护送时可叫车队停下，等前锋清路后再出发。',
+  tip:'42 秒内派小队接防，修好重坦后从该侧反击。若先死守，战后接防可换一次全线抢修。',
   after:'黄昏时，两条车辙终于不再向东延伸。修理班给铁盒换上了新发条。下一次上路，车头朝西。'},
  berlin:{
   date:'1945.04',place:'柏林',name:'静默之前',kind:'城区总攻',weather:3,
@@ -209,9 +209,14 @@ function manifest(id,level){
   const key=id+'-'+level
   if(!supplies.has(key)){
     const g=createMission(id,level)
-    supplies.set(key,{...g.mission.supply,...requisitions(g)})
+    supplies.set(key,{...g.mission.supply,...requisitions(g),rewards:crossroads[id].paths.map(path=>manifestLabel(g,path))})
   }
   return supplies.get(key)
+}
+function manifestLabel(g,path){
+  const list=new Map()
+  for(const type of path.help.split(' '))list.set(type,1+(list.get(type)||0))
+  return [...list].map(([type,n])=>defFor(g,0,type).name+' ×'+n).join('、')
 }
 function supplyText(g){
   const m=g.mission,s=m.supply
@@ -220,7 +225,8 @@ function supplyText(g){
   const receipts=(s.receipts||[]).map(r=>r.name+' −$'+r.cost).join('，')
   return `<div class="dispatch-note supply-status"><b>${s.name}　·　$${g.players[0].money}</b>　空投剩 ${s.lifts} 架次
     <br>${s.restricted?'现可补 '+items+(locked.length?'。'+locked.join('、'):''):'增援兵种已开放'}
-    <br>无采矿，预置工事拆除不返款。两封急电各发 $${s.advance}，已领 ${s.paid}/2。${receipts?'<br>前线调拨　'+receipts:''}</div>`
+    <br>无采矿，预置工事拆除不返款。两封急电各发 $${s.advance}，已到 ${s.paid}/2。${s.ferryDebt?'首笔已抵船费。':''}
+    <br>驻站军费余 $${s.relayLeft} / $${s.relayCap}，${s.paid<2?'下封急电重置。':'本阶段不再追加。'}支援点照常恢复。${receipts?'<br>前线调拨　'+receipts:''}</div>`
 }
 export function brief(show,action='',value=''){
   if(action==='front'&&Object.hasOwn(fronts,value))front=value
@@ -280,14 +286,15 @@ export function archive(show){
       <div><h3>地形与行动</h3><p>${c.tip}</p><p class="fine">左侧为己方基地。初始指挥中心必须存活。</p></div>
     </section>
     <h3>补给明细 · ${s.name}　$${s.opening}</h3>
-    <p><b>当前可补</b>　${s.ready.join('、')||'无'}。无采矿，两封急电各补 $${s.advance}。</p>
+    <p><b>当前可补</b>　${s.ready.join('、')||'无'}。无采矿，两封急电各补 $${s.advance}。驻站每 5 秒 +$60，本阶段限 $${s.relayCap}，收到急电时重置，余额不累积。</p>
+    ${id==='normandy'||id==='dnieper'?'<p><b>断援时</b>　若现役、在建和军费都凑不齐渡河部队，首笔补给可换一次满编舟艇救援。点「电报」决定。</p>':''}
     <p><b>解锁条件</b>　${s.locked.length?s.locked.join('、')+'。':''}完成首令解除编制限制，仍需满足设施和军费条件。</p>
     <p><b>场外支援</b>　${fieldCalls[id][0]}（一次）。${fieldCalls[id][1]} 开局${s.lifts?(id==='normandy'?'伞降':'装甲空投')+'可用 '+s.lifts+' 架次':'暂无空投架次'}，推进任务追加架次，仍需支援点。</p>
     <h3>历史背景</h3><p>${c.history}</p>
     <h3>${side.callsign}频道　·　虚构电文</h3><p>「${c.voice}」</p>
     <h3>两封急电　·　两次抉择</h3>
     <p>两封急电均会自动暂停。暂缓后战斗继续，点「电报」可随时回复。当前 ${settings.speed} 倍速，每 1 秒推进 ${settings.speed} 个游戏秒，过场与暂停不计时。</p>
-    ${crossroads[id].paths.map((p,i)=>`<p><b>${r?.paths&(1<<i)?'✓':'○'}　${p.name}</b>　${p.task}</p>`).join('')}
+    ${crossroads[id].paths.map((p,i)=>`<p><b>${r?.paths&(1<<i)?'✓':'○'}　${p.name}</b>　${p.task} 成功增援　${s.rewards[i]}</p>`).join('')}
     <p>第二封急电决定最后的任务路线。选定一路，另一条线交给友军。</p>
     <p><b>甲　${operationBrief(id).rescue}</b>　${routeBrief(id,0)}。${dilemma?.paths[0]||'救回至少五人，补满支援点。'}</p>
     <p><b>乙　${operationBrief(id).raid}</b>　${routeBrief(id,1)}。${dilemma?.paths[1]||operationBrief(id).effect+(rearguards[id]||'两名班长断后，敌军反击减弱。')}</p>
@@ -368,7 +375,7 @@ export function debrief(show,g){
     ${won?`${crewLine(m.id,m)}
       <p class="dispatch-note"><b>${crossroads[id].paths[m.route].name}</b>　${m.escaped?'那辆车从检查站冲过去了。天亮时，公路旁又多了几副空弹壳。':crossroads[id].paths[m.route].end}</p>
       <p>${m.watchEnding||''}</p>`:`<p>${m.hint||c.tip}</p>`}
-    ${won&&!m.bonusMet?`<p class="missed-wire">${lastWire[id](m)}</p>`:''}
+    ${!m.bonusMet&&m.medalLoss?`<p class="missed-wire"><b>${time(m.medalLoss.at)}　勋章未达成</b>　${m.medalLoss.text}。${won?'<br>'+lastWire[id](m):''}</p>`:''}
     <div class="commend">${won&&m.bonusMet?'★ 获得勋章':'☆ 额外目标'}　${m.bonus}${saved?'':'　·　无法保存纪录'}</div>
     <div class="row"><button class="action" data-act="campaign">章节目录</button><button class="action" data-act="restart">重新挑战</button>
     ${won&&next?`<button class="action hot" data-act="nextChapter" data-value="${next}">下一章 ${icon('next')}</button>`:`<button class="action hot" data-act="leave">主菜单</button>`}</div>`,'')
@@ -388,12 +395,12 @@ export function flankOrder(b,index){
 }
 function teamPicker(g){
   if(!forwardTeams(g))return ''
-  const cash=g.players[0].money
+  const cash=g.players[0].money,offer=teamPreview(g)
   return `<fieldset class="wire-teams">
-    <legend>前线调拨　·　余款 $${cash}　·　随本次回电生效</legend>
+    <legend>前线调拨　·　余款 $${cash}　·　回电即到${offer.location}</legend>
     <label><input type="radio" name="fieldTeam" value="" checked><span>保留军费<small>留给基地生产</small></span></label>
     ${Object.entries(fieldTeams).map(([k,t])=>`<label><input type="radio" name="fieldTeam" value="${k}" ${cash<t.cost?'disabled':''}>
-      <span>${t.name} $${t.cost}<small>${t.effect}</small></span></label>`).join('')}
+      <span>${t.name} $${t.cost}<small>${t.effect}${k==='workshop'?`<b>现可修 ${offer.count} 处 · +${offer.hp}</b>`:''}</small></span></label>`).join('')}
     </fieldset>`
 }
 function chooseOrder(m,g){
@@ -405,7 +412,7 @@ function chooseOrder(m,g){
     ${m.rearAlarm?'<p class="wire-alert">'+m.rearAlarm.warning+'</p>':''}
     ${teamPicker(g)}
     <div>${d.paths.map((path,i)=>`<button type="button" data-act="flankOrder" data-value="${i}">
-      <strong>${i?'乙':'甲'}　${path.name}</strong>${path.route?`<span><b>${path.route}</b></span>`:''}<span>${path.task}</span>
+      <strong>${i?'乙':'甲'}　${path.name}</strong>${path.route?`<span><b>${path.route}</b></span>`:''}<span>${path.task}</span>${path.help?`<small>成功增援　${manifestLabel(g,path)}</small>`:''}
     </button>`).join('')}</div>
     <small>战斗已暂停　·　点选即执行　·　暂缓后战斗继续，电报保留</small></section>`
 }
@@ -433,21 +440,35 @@ export function orders(show,b){
   }
   panel(show,'orders',c.place+'　·　作战电报',`
     <h3>${m.stage}　${m.objective}　${m.progress}</h3>
-    ${m.operation&&!m.lastWatch?`<p class="dispatch-note"><b>${crossroads[m.id].paths[m.route].name}</b>　${crossroads[m.id].paths[m.route].task}</p>`:''}
+    ${m.operation&&!m.lastWatch?`<p class="dispatch-note"><b>${crossroads[m.id].paths[m.route].name}</b>　${crossroads[m.id].paths[m.route].task} 成功增援　${manifestLabel(g,crossroads[m.id].paths[m.route])}</p>`:''}
     ${m.lastWatch?`<div class="watch-status">${m.lastWatch.leg===2?'最后任务':'后段 '+(m.lastWatch.leg+1)+' / 3'}　·　${routeBrief(m.id,m.watchRoute)}<br>已归队 ${m.rescued}　·　失联 ${m.lost}　·　待接应 ${6-m.rescued-m.lost}</div>`:''}
     <p>${m.hint||c.tip} 初始指挥中心必须存活。</p>
     ${m.rearAlarm&&!m.rearAlarm.fired?'<p class="wire-alert">'+m.rearAlarm.title+'将遭到突袭 · '+Math.ceil(m.rearAlarm.due-g.time)+' 秒</p>':''}
+    ${fieldCommands(g)}
     ${supplyText(g)}
     <div class="comm-log">${history}</div>
-    <div class="commend">${m.bonusMet?'★':'☆'}　${m.bonus}</div>
+    <div class="commend">${m.bonusMet?'★':'☆'}　${m.bonus}${m.medalLoss?'　·　'+time(m.medalLoss.at)+' '+m.medalLoss.text:''}</div>
     <div class="waypoints">${m.markers.map((p,i)=>`<button class="action" data-act="goMarker" data-value="${i}">${icon('follow')}${p.label}</button>`).join('')}
       ${detachments(g).map((t,i)=>`<button class="action" data-act="goMarker" data-value="${-1-i}">选中${t.name} · ${t.members.length}</button>`).join('')}</div>
-    <div class="reserve-help">本章限用一次　·　${fieldCalls[m.id][1]}</div>
-    <div class="row"><button class="action" data-act="storyAid" ${m.usedAid?'disabled':''}>${m.usedAid?'已调用':fieldCalls[m.id][0]}</button>
+    ${m.ferryCrisis?'':'<div class="reserve-help">本章限用一次　·　'+fieldCalls[m.id][1]+'</div>'}
+    <div class="row">${m.ferryCrisis?'':`<button class="action" data-act="storyAid" ${m.usedAid?'disabled':''}>${m.usedAid?'已调用':fieldCalls[m.id][0]}</button>`}
     <button class="action hot" data-act="back">继续作战</button></div>`)
 }
-export function aid(b){
-  const result=callReserves(b.g)
+function fieldCommands(g){
+  const m=g.mission,s=m.supply
+  if(m.ferryCrisis){
+    const help=s.ferryDebt?'已用过最后救援。可从本章起点重新登陆，当前战斗将结束。':
+      '以首笔急电军费 $'+s.advance+' 换一次载兵救援船。'+(m.id==='dnieper'?'8 名步兵':'坦克和 3 名步兵')+'在本方港口登船。'
+    return `<p class="wire-alert">${m.ferryCrisis}。可自行撤单筹款。 ${help}</p>
+      <button class="action" data-act="${s.ferryDebt?'restart':'storyAid'}">${s.ferryDebt?'重新登陆':'最后救援'}</button>`
+  }
+  if(!s.repairs)return ''
+  const {count,hp}=teamPreview(g)
+  return `<div class="field-repair"><span>全线抢修 · 余 ${s.repairs} 次<br>地面部队和建筑各恢复至多 50%，可留待下一波。</span>
+    <button class="action" data-act="storyRepair" ${count?'':'disabled'}>${count?'修复 '+count+' 处 · +'+hp:'全线完好'}</button></div>`
+}
+export function aid(b,kind){
+  const result=kind==='repair'?repairTeams(b.g):callReserves(b.g)
   if(result!==true)return b.toast(result)
   sound('deploy')
   missionHud(b)
@@ -508,6 +529,16 @@ export function missionHud(b){
     title.dataset.compact=m.compact||compact||m.objective
     $('objective').title=m.objective+' · 点按切换目标 (.)'
     if(m.stage>1)sound('ready')
+  }
+  // Keep the dispatch accessible after a reserve purchase or a lost
+  // crossing even on phones where the objective uses its compact caption.
+  const notice=m.ferryCrisis?'救援':m.supply.repairs?'抢修 '+m.supply.repairs:''
+  if(b.fieldNotice!==notice){
+    b.fieldNotice=notice
+    const wires=$('storyHud').querySelector('[data-act=wires]')
+    wires.classList.toggle('field-ready',!!notice)
+    wires.title=notice?'作战电报 · '+notice:'作战电报与特殊支援'
+    wires.setAttribute('aria-label',wires.title)
   }
   const line=$('objective').querySelector('small')
   const number=m.lastWatch?.task?(m.lastWatch.leg===2?'终局':'后 '+(m.lastWatch.leg+1)+'/3'):pad(m.stage)

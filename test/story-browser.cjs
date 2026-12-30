@@ -206,10 +206,20 @@ async function play(browser,url,width,height,side,id){
       await press('launch')
       await p.locator('#skipCinema:visible').first()[touch?'tap':'click']()
       await p.waitForFunction(()=>window.gaming()?.g.time>.1)
-      await p.evaluate(async()=>{
+      assert.match(await p.evaluate(async()=>{
         const g=window.gaming().g,{command}=await import('./sim.js')
-        command(g,0,{kind:'sell',ids:[g.mission.port]})
+        return command(g,0,{kind:'sell',ids:[g.mission.port]})
+      }),/码头.*任务/)
+      await p.evaluate(async()=>{
+        const g=window.gaming().g,{step,command,DEFS}=await import('./sim.js'),{updateMission}=await import('./missions.js')
+        const ids=g.entities.filter(e=>e.owner===0&&DEFS[e.type].kind==='unit').map(e=>e.id)
+        const result=command(g,0,{kind:'forceAttack',ids,target:g.mission.port})
+        if(result!==true)throw Error(result)
+        for(let i=0;i<1200&&g.winner===null;i++){step(g);updateMission(g,.05)}
+        if(g.winner!==1)throw Error('Destroyed port must still end the mission')
       })
+      await p.waitForSelector('[data-screen=debrief]')
+      assert.match(await p.locator('#dialog').innerText(),/码头维修站被毁/)
       await p.waitForSelector('[data-screen=debrief]')
       await press('restart')
       await p.waitForFunction(()=>window.gaming().g.mission.id==='dunkirk'&&window.gaming().g.time>.15)
@@ -264,7 +274,7 @@ async function closing(browser,url,side,width,height){
     console.log('PASS',side,'archive and ending')
   }finally{await p.close()}
 }
-async function requisition(browser,root){
+async function requisition(browser,root,kit){
   const page=await browser.newPage({viewport:{width:667,height:320},hasTouch:true,isMobile:true})
   try{
     const errors=[]
@@ -296,23 +306,41 @@ async function requisition(browser,root){
     })
     await page.waitForSelector('.wire-teams')
     const before=await page.evaluate(()=>window.gaming().me.money)
+    assert.match(await page.locator('.wire-teams').innerText(),/回电即到.*\(\d+, \d+\)/)
+    assert.match(await page.locator('.wire-teams').innerText(),/现可修 \d+ 处/)
+    assert.match(await page.locator('[data-act=flankOrder]').first().innerText(),/截击机 ×2/)
     await page.locator('.wire-teams input[value=workshop]').check()
     await press('back')
     assert.equal(await page.evaluate(()=>window.gaming().me.money),before)
     await press('wires')
-    await page.locator('.wire-teams input[value=shield]').check()
+    await page.locator('.wire-teams input[value='+kit+']').check()
     assert.equal(await page.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
-    if(process.env.PREVIEW_DIR)await page.screenshot({path:path.join(process.env.PREVIEW_DIR,'field-teams.png')})
+    if(process.env.PREVIEW_DIR)await page.screenshot({path:path.join(process.env.PREVIEW_DIR,'field-'+kit+'.png')})
     await press('flankOrder','0')
-    assert.deepEqual(await page.evaluate(()=>{const b=window.gaming();return [b.me.money,b.g.mission.supply.receipts[0].name,b.g.mission.supply.lifts]}),[before-480,'防空班',2])
+    const reserve=kit==='workshop'?[before-360,'抢修组',1]:[before-480,'防空班',2]
+    assert.deepEqual(await page.evaluate(()=>{const b=window.gaming();return [b.me.money,b.g.mission.supply.receipts[0].name,b.g.mission.supply.lifts]}),reserve)
+    if(kit==='workshop'){
+      await page.waitForSelector('[data-act=wires].field-ready')
+      await page.evaluate(()=>{
+        const g=window.gaming().g
+        g.entities.find(e=>e.id===g.mission.hq).hp-=80
+      })
+      await press('wires')
+      assert.match(await page.locator('.field-repair').innerText(),/修复 \d+ 处/)
+      if(process.env.PREVIEW_DIR)await page.screenshot({path:path.join(process.env.PREVIEW_DIR,'field-repair.png')})
+      await press('storyRepair')
+      await page.waitForFunction(()=>window.gaming().g.mission.supply.repairs===0)
+      assert.equal(await page.locator('[data-act=wires].field-ready').count(),0)
+    }
     await press('wires')
     await press('goMarker','-1')
     assert.ok(await page.evaluate(()=>{
       const b=window.gaming()
-      return b.selected.size===5&&b.g.mission.supply.receipts[0].ids.every(id=>b.selected.has(id))
+      const members=b.g.mission.supply.receipts[0].ids
+      return b.selected.size===members.length&&members.every(id=>b.selected.has(id))
     }))
     assert.deepEqual(errors,[])
-    console.log('PASS 667 hard air command, delayed choice and paid reserve')
+    console.log('PASS 667 hard air command, delayed choice and paid reserve',kit)
   }finally{await page.close()}
 }
 
@@ -325,7 +353,8 @@ async function requisition(browser,root){
  try{
    browser=await (process.env.BROWSER==='webkit'?webkit:chromium).launch({headless:true,channel:process.env.CHANNEL})
    const root='http://127.0.0.1:'+server.address().port+'/'
-   await requisition(browser,root)
+   await requisition(browser,root,'shield')
+   await requisition(browser,root,'workshop')
    await closing(browser,root,'east',568,320)
    await closing(browser,root,'west',1024,768)
    for(const row of [[1366,768,'west','dunkirk'],[568,320,'west','dunkirk'],[568,320,'east','stalingrad'],[844,390,'west','normandy'],[1024,768,'east','berlin'],[812,375,'east','moscow'],[667,375,'west','rhine'],[844,390,'east','dnieper'],[1024,768,'west','arnhem']]){
