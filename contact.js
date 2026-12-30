@@ -41,7 +41,7 @@ export function contextFor(b,p,touch){
     if((ctrl||b.mode==='demolish')&&ob.hp)return ['siege',(bridge?'炸桥':'清障')+' · '+ob.hp+'/'+ob.maxHp]
     return [bridge&&ob.hp?'move':'blocked',bridge?(ob.hp?'桥面':'断桥'):'树林']
   }
-  if(g.ores.some(o=>o.amount>0&&distance(o,position)<1.25)||b.pillars.some(o=>distance(o,position)<1.16))
+  if((w?.fog?.ores??g.ores).some(o=>o.amount>0&&distance(o,position)<1.25)||b.pillars.some(o=>distance(o,position)<1.16))
     return ['mine',mine?'采集':'矿区']
   if(g.beacon&&distance(g.beacon,position)<1.4)return ['friend','中继站']
   return b.mode==='attackMove'?['attack','突击']:['move','']

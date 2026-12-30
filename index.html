@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-pack="877dfaf638661b78f1ba42fa" data-megabytes="71">
+<html lang="zh-CN" data-pack="002681c83e190e9d7a59f03c" data-megabytes="74">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -14,17 +14,19 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="preload" href="assets/coast.webp" as="image">
   <link rel="modulepreload" href="app.js">
+  <link rel="modulepreload" href="checkpoint.js">
+  <link rel="modulepreload" href="sim.js">
+  <link rel="modulepreload" href="map.js">
+  <link rel="modulepreload" href="theaters.js">
+  <link rel="modulepreload" href="demolition.js">
+  <link rel="modulepreload" href="countries.js">
+  <link rel="modulepreload" href="version.js">
   <link rel="modulepreload" href="story.js">
   <link rel="modulepreload" href="ledger.js">
   <link rel="modulepreload" href="reel.js">
   <link rel="modulepreload" href="audio.js">
   <link rel="modulepreload" href="portraits.js">
   <link rel="modulepreload" href="sprites.js">
-  <link rel="modulepreload" href="sim.js">
-  <link rel="modulepreload" href="map.js">
-  <link rel="modulepreload" href="theaters.js">
-  <link rel="modulepreload" href="demolition.js">
-  <link rel="modulepreload" href="countries.js">
   <link rel="modulepreload" href="comms.js">
   <link rel="modulepreload" href="callbook.js">
   <link rel="modulepreload" href="combat-sound.js">
@@ -59,12 +61,12 @@
   <link rel="modulepreload" href="support-clock.js">
   <link rel="modulepreload" href="contact.js">
   <link rel="modulepreload" href="edges.js">
-  <link rel="modulepreload" href="version.js">
   <link rel="modulepreload" href="fullscreen.js">
   <link rel="modulepreload" href="room.js">
   <link rel="modulepreload" href="net.js">
   <link rel="modulepreload" href="pages.js">
   <link rel="modulepreload" href="viewport.js">
+  <link rel="preload" href="assets/portraits.webp" as="image" fetchpriority="high">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="console.css">
   <link rel="stylesheet" href="command.css">
@@ -95,11 +97,12 @@
       </nav>
     </div>
     <div class="utilities">
+      <button id="continueSlot" data-act="saves" hidden>续战</button>
       <button data-act="audio" aria-label="声音" title="切换声音"><i data-icon="sound"></i></button>
       <button data-act="settings" aria-label="设置" title="游戏设置"><i data-icon="gear"></i></button>
       <button data-act="full" title="全屏 (F)"><i data-icon="full"></i><span>全屏</span></button>
     </div>
-    <footer><img src="assets/crest.svg" alt=""><strong>RIFT COAST</strong><small>V15.0</small><i></i><b></b><span id="sys">正在载入</span></footer>
+    <footer><img src="assets/crest.svg" alt=""><strong>RIFT COAST</strong><small>V16.0</small><i></i><b></b><span id="sys">正在载入</span></footer>
   </main>
   <main id="match" hidden>
     <div id="field">

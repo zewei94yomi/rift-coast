@@ -7,7 +7,7 @@ import {storm} from './lightning.js'
 import {touchdown} from './airlift.js'
 import {impact,nuclear,fallingShell,armNuclear,releaseNuclear} from './detonations.js'
 import {teamColors,flagColors,slotName} from './livery.js'
-import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,spottedBy,occupiedSeats,landingPoint,visible,canPlace,BEACON_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
+import {DEFS,defFor,maxHp,weaponRange,side,allied as friendlyTo,spottedBy,occupiedSeats,landingPoint,visible,canPlace,sealsRefinery,BEACON_RADIUS,DROP_ZONE_RADIUS,SUPPORT,canSupport,barrageShells,superFor,strikeFor} from './sim.js'
 import {drawEntity,drawBeacon,muzzle,prepareModels} from './sprites.js'
 import {Terrain} from './terrain.js'
 import {facing} from './map.js'
@@ -766,6 +766,7 @@ export class World {
     const c=this.c,s=DEFS[type].size
     const {x,y}=project(point)
     const valid=canPlace(g,this.owner,type,point.x,point.y)
+    const blocked=valid&&sealsRefinery(g,this.owner,type,point.x,point.y)
     c.save()
     const def=defFor(g,this.owner,type)
     if(def.range)this.ring(point,def.range)
@@ -774,13 +775,14 @@ export class World {
     c.lineWidth=1.5/this.zoom
     for(let i=0;i<s;i++)for(let j=0;j<s;j++){
       diamond(c,x+(i-j)*40,y+(i+j-s+1)*20,1)
-      c.fillStyle=valid?'#70ffe880':'#ff332999';c.strokeStyle=valid?'#bdfff9':'#ffd4cd'
+      c.fillStyle=blocked?'#ffaf358f':valid?'#70ffe880':'#ff332999';c.strokeStyle=blocked?'#ffcb77':valid?'#bdfff9':'#ffd4cd'
       c.fill();c.stroke()
     }
     c.translate(x,y)
     c.globalAlpha=.63
     drawEntity(c,{type},g.time,this.teams[this.owner],false,g.factions[this.owner])
     c.restore()
+    if(blocked)label(c,x,y+20*s+17/this.zoom,this.zoom,'将封住矿厂入口','#ffcb77')
   }
   health(e,b){
     const {x,y}=project(e),z=this.zoom,c=this.c,def=defFor(b.g,e.owner,e.type)
@@ -833,6 +835,16 @@ export class World {
         const target=project(e.rally||e.goal)
         c.save();c.setLineDash([7,9]);c.lineDashOffset=-t*24
         line(c,0,0,target.x-x,target.y-y,'#eafff4ad',1.25/z)
+        if(e.route?.length){
+          let from=target
+          for(const point of e.route){
+            const to=project(point)
+            line(c,from.x-x,from.y-y,to.x-x,to.y-y,'#88edffdc',1.35/z)
+            c.fillStyle='#94ebff'
+            c.fillRect(to.x-x-3/z,to.y-y-3/z,6/z,6/z)
+            from=to
+          }
+        }
         if(e.rally){
           c.setLineDash([])
           line(c,target.x-x,target.y-y,target.x-x,target.y-y-31,'#e3ead5',2/z)
@@ -962,7 +974,8 @@ export class World {
     }
     const sky=skyAt(g.seed,t,settings.weather,b.reduced,z)
     this.sky=sky
-    this.terrain.draw(c,v,t,g.ores,this.alive,low,sky)
+    this.fog.update(g)
+    this.terrain.draw(c,v,t,this.fog.ores??g.ores,this.alive,low,sky)
     this.imprints.draw(c,t,this.terrain,show,sky,low)
     windSound(sky)
     const fx=this.effects.filter(e=>show(e.p,e.kind==='super'?Math.max(540,e.radius*40*rt2):196)||(e.end&&
@@ -1113,6 +1126,15 @@ export class World {
       label(c,p.x,p.y-48-15/z,z,land?'登陆点':'需要陆地空位',land?'#b7ffd6':'#ffbba7')
     }
     this.fieldOrders(b,show,forceHover)
+    const zone=g.control&&g.players[this.owner].dropZone
+    if(zone&&zone.until>g.time&&(b.mode==='drop'||b.mode==='paradrop')){
+      const p=project(zone), radius=DROP_ZONE_RADIUS*40*rt2
+      c.save()
+      c.setLineDash([7/z,6/z])
+      ellipse(c,p.x,p.y,radius,'#ff963214','#ffad67bd',1.5/z)
+      c.restore()
+      if(show(p,0))label(c,p.x,p.y-30/z,z,'空域恢复 '+Math.ceil(zone.until-g.time)+' 秒','#ffbd78')
+    }
     if(SUPPORT[b.mode]&&(b.aim||b.pointer)){
       const target=b.aim||this.from(b.pointer)
       const result=canSupport(g,this.owner,b.mode,target.x,target.y)

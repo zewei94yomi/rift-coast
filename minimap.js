@@ -221,7 +221,10 @@ function compass(c, g) {
 
 function minerals(c, g, ores, pillars) {
   const deposits = []
-  for (const ore of ores) if (ore.amount > 0) deposits[ore.field] ??= ore
+  for (const ore of ores) {
+    const field=deposits[ore.field]??={...ore,active:false}
+    if(ore.amount>0)field.active=true
+  }
   const r = clamp(g.sx * 1.82, 2.6, 6)
   // Keep drills on the map after depletion, so players can find them again.
   const s = Math.max(1, r * .48)
@@ -233,7 +236,7 @@ function minerals(c, g, ores, pillars) {
     c.fillRect(x-s*.65,y-1.6*s,1.3*s,1.3*s)
   }
   for (const ore of deposits) {
-    if (!ore) continue
+    if (!ore?.active) continue
     const [x, y] = g.point(ore.x, ore.y)
     const gem = ore.kind==='gem'
     c.beginPath()
@@ -420,7 +423,7 @@ export class Minimap {
     sweep.addColorStop(1, '#5af9ca26')
     c.fillStyle = sweep
     c.fillRect(0, scan - 16, w, 16)
-    minerals(c, g, game.ores, this.pillars)
+    minerals(c, g, fog?.ores??game.ores, this.pillars)
     for (const e of game.entities) {
       if (e.hp <= 0 || !spottedBy(game,player,e)) continue
       const [x, y] = g.point(e.x, e.y)

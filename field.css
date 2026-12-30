@@ -179,3 +179,83 @@
  .report-resources b{font-size:11px}
  #dialog .report-actions button{min-height:30px}
 }
+
+/* The compact command row stacks under Quick on narrow battlefields.
+   Keep the temporary squad picker beside Quick, never on its touch targets. */
+@container (max-width:488px){
+ #match #field:has(#orders [data-act=demolish]) #quick{flex-direction:row}
+ #match #field:has(#orders [data-act=demolish]) #quick button{min-width:39px;height:42px}
+ #match #field:has(#orders [data-act=demolish]) #detachments{
+   left:calc(var(--pad) + 132px);bottom:calc(max(var(--bottom),var(--pad)) + 52px);
+   right:var(--pad);max-width:264px;gap:1px
+ }
+ #match #field #detachments button{min-width:0;flex:1;padding:0 2px;gap:2px;white-space:nowrap}
+}
+#match #orders .summary b .glyph,#match #orders .summary b svg{
+ width:1.25em;height:1.25em;vertical-align:middle;margin-right:.25em;color:#ffda86
+}
+/* Keep the field and the dock artwork edge-to-edge. Only inset controls
+   next to a landscape camera cutout, not the bank, title or bottom queue. */
+@media(orientation:landscape) and (max-height:620px){
+ #match #groups{left:calc(var(--left) + var(--pad))}
+ #match #storyHud{left:calc(var(--left) + 48px)}
+ #match #dock{--notch:max(0px,calc(var(--right) - 4px))}
+ #match #dock :is(#tabs,#workshop){margin-right:var(--notch)}
+ #match #dock #chartToggle{margin-right:var(--notch)}
+ #match #dock #production{min-width:0}
+}
+#match #catalog [data-limit=tech] .lock{color:#a6d6e8;background:#0c2631ed}
+#match #catalog [data-limit=tech] .lock svg{width:1.15em;height:1.15em}
+#match #catalog [data-limit=funds] .item-name small{color:#ffc07c}
+#match #catalog :is([data-limit=full],[data-limit=cap]) .item-name small{color:#ff997e}
+/* Extra escort/waypoint actions can outgrow a compact landscape view.
+   Keep buttons full size and let only the order strip scroll. */
+@media (pointer:coarse),(max-height:620px){
+ #match.fold #field{--command-edge:var(--right)}
+ #match #field #orders{
+   max-width:calc(100% - var(--command-edge,0px) - 158px);
+   overflow-x:auto;overflow-y:hidden;touch-action:pan-x;
+   overscroll-behavior-x:contain;scrollbar-width:none;scroll-snap-type:x proximity
+ }
+ #match #field #orders::-webkit-scrollbar{display:none}
+ #match #field #orders button{flex-shrink:0;scroll-snap-align:start;touch-action:pan-x}
+ #match #field #orders .summary:has(.glyph,svg){display:flex;min-width:max-content}
+}
+@container (max-width:488px){
+ #match #field #orders:has([data-act=demolish]){
+   max-width:calc(100% - 2 * var(--pad));
+ }
+}
+@media(orientation:landscape) and (max-height:540px){
+ #dialog[data-screen=saves]{
+   width:min(800px,calc(100vw - var(--left) - var(--right) - 16px));--pad:10px
+ }
+ #dialog[data-screen=saves] header{margin-bottom:5px;padding-bottom:4px}
+ #dialog[data-screen=saves] p{margin:4px 0 6px;line-height:1.3}
+ #dialog[data-screen=saves] #saveSlots{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #dialog[data-screen=saves] #saveSlots .slot-entry{
+   padding:8px 10px;line-height:1.35;letter-spacing:0;margin:0;
+   font-size:clamp(12px,1.86vw,15px);min-width:0
+ }
+ #dialog[data-screen=saves] #saveSlots .slot-entry:only-child{grid-column:1/-1}
+ #dialog[data-screen=saves] #saveSlots .slot-entry small{font-size:max(11px,.85em)}
+}
+@container (max-width:488px){
+ #match #field:has(#orders [data-act=demolish]) #radio{
+   left:calc(var(--pad) + 132px);max-width:calc(100% - 2 * var(--pad) - 132px)
+ }
+ #match #field:has(#orders [data-act=demolish]) #toast{
+   right:var(--pad);left:auto;transform:none;
+   max-width:calc(100% - 2 * var(--pad) - 132px)
+ }
+ #match #field:has(#orders [data-act=demolish]):has(#toast:not([hidden])) #radio{
+   max-width:calc(40% - var(--pad) - 62px);padding:3px 5px;align-items:center
+ }
+ #match #field:has(#orders [data-act=demolish]):has(#toast:not([hidden])) #radio :is(.portrait,strong,.wave){display:none}
+ #match #field:has(#orders [data-act=demolish]) #radio:not([hidden])~#toast{
+   max-width:calc(60% - var(--pad) - 76px)
+ }
+ #match #field:has(#detachments:not([hidden])) #radio{visibility:hidden}
+}
+#match #queues .line.halted [data-act=queue]{border:1px solid #d9985b}
+#match #queues .line.halted span{color:#ffb66d}

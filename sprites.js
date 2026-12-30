@@ -3913,6 +3913,7 @@ function preload(group){
   if(typeof Image==='undefined'||typeof window==='undefined'||atlases.has(group))return
   atlases.set(group,null)
   const img=new Image(),base='assets/machines'+group
+  img.fetchPriority='low'
   img.src=base+'.webp'
   Promise.all([fetch(base+'.json').then(r=>r.json()),img.decode()]).then(([frames])=>{
     for(const f of Object.values(frames))f.image=img
@@ -3961,7 +3962,7 @@ export function prepareModels(colors,factions){
   for(const name of atlases.keys())if(!used.has(name))atlases.delete(name)
   // Large naval poses are unnecessary on dry maps and during the opening.
   // A shipyard in sight starts decoding before the first ship leaves port.
-  for(const name of used)if(!name.endsWith('-fleet'))preload(name)
+  for(const name of used)if(!name.endsWith('-fleet')&&!name.endsWith('-extra'))preload(name)
 }
 
 function poseKey(type,color,idx,pose,faction){
@@ -4060,6 +4061,10 @@ function sprite(type,color,angle=0,pose=0,faction=defaultFaction(color)){
   if(type==='shipyard'||fleet.has(type)){
     preload(packFor(base,faction,'transport'))
     if(paint)preload(packFor(guide,faction,'transport'))
+  }
+  if(pack.endsWith('-extra')){
+    preload(pack)
+    if(paint)preload(packFor(guide,faction,type))
   }
   const packed=atlases.get(pack)?.[key]
   if(packed)return packed

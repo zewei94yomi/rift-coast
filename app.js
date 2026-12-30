@@ -1,3 +1,4 @@
+import {checkpoint,slots,saveSlot,loadSlot,restoreView} from './checkpoint.js'
 import {flankOrder,chapters,brief,archive,debrief,orders,aid,locate,missionSettings,startMission} from './story.js'
 import {dossier} from './china.js'
 import {prologue} from './cinema.js'
@@ -8,7 +9,7 @@ import {rosterFor,nationBar,botSummary,botMenu,countryPicker} from './deployment
 import { RULES_VERSION } from './version.js'
 import {isFull, toggleScreen, isAppleDesktop, isAppleMobile} from './fullscreen.js'
 import {icon} from './icons.js'
-import {sound,musicOn,radio,settings,updateAudio,edgeSpeedRange} from './audio.js'
+import {warmRole,sound,musicOn,radio,settings,updateAudio,edgeSpeedRange} from './audio.js'
 import {createGame,side,defFor,DEFS} from './sim.js'
 import {warRoom,slotChange,descriptions,superSetting} from './room.js'
 import {teamName,slotName,teamColors} from './livery.js'
@@ -93,7 +94,28 @@ function hide(){
   mode=''
   dialog.innerHTML=''
 }
+async function refreshSlots(){
+  try{$('continueSlot').hidden=!(await slots()).length}catch{$('continueSlot').hidden=true}
+}
+async function savedGames(){
+  let records
+  try{records=await slots()}catch{return toast('无法读取本机存档')}
+  const labels={solo:'遭遇战',campaign:'战役',wire:'电报决策前',manual:'手动'}
+  show('saves','继续作战',`<p>此浏览器的本地存档 · 同类存档自动更新</p><div class="stack" id="saveSlots"></div>`)
+  for(const record of records){
+    const {chapter,slot,time,stage,seed,at,objective,version}=record
+    const el=document.createElement('button')
+    el.className='action slot-entry'
+    el.dataset.act='resumeSlot';el.dataset.value=slot
+    const title=document.createElement('b'),note=document.createElement('small')
+    title.textContent=labels[slot]+' · '+(chapter?chapters[chapter]?.place+' / 第 '+stage+' 阶段':BATTLEFIELDS[seed-1])+' · '+clock(time)
+    el.disabled=version!==RULES_VERSION
+    note.textContent=el.disabled?'版本 '+version+' 与当前规则不兼容':(objective?objective+'　':'')+new Date(at).toLocaleString()
+    el.append(title,note);$('saveSlots').append(el)
+  }
+}
 function home(){
+  refreshSlots()
   stopStory()
   battle?.destroy()
   battle=null
@@ -272,6 +294,7 @@ function guide(touch=coarse){
   const phone=[
     ['快速分兵','点“全军”后，可按步兵、装甲、舰队或空军筛选。点战术地图下方的席位，快速查看各方出生点。'],
     ['队友集结','联机时打开战术地图，点“标记”再轻触目标位置。队友点彩色集结提示即可定位。'], 
+    ['路线与护送','选中部队后点“路线”，再点空地连续追加路点，或点一支友军跟随护送。长按空地约 0.7 秒松开也能追加。点“撤点”移除末段，点“完成”退出编辑。'],
     ['点选 / 框选','轻点己方单位，长按己方部队可加选或取消选择。长按空地再拖动，或点“框选”后拖动。双击单位选取屏内同类。'],
     ['移动 / 攻击','选中后点空地下令移动，点敌人会在射程内停车集火。点“突击”再点地面会沿途交战。“破障”只攻击树或桥。'],
     ['支援','选部队后点“抢站”突击中继站。能量足够时点空投或弹幕，轻点视野内的位置预览，再点确认。红色警报可点按定位。'],
@@ -282,7 +305,8 @@ function guide(touch=coarse){
   const keys=[
     ['快速选兵','I 步兵，K 装甲，N 舰队，O 空军。再按一次定位。反斜杠键定位当前选择。'],
     ['快速生产','Shift + 1 至 5 切换建筑、防御、步兵、载具和海军。Tab 向后翻栏，Shift + Tab 向前翻栏。'],
-    ['下单与部署','Alt（Mac 上为 ⌥）+ 1 至 9 按图标编号生产。退格取消当前队尾。数字 1 左侧的反引号键部署完工建筑。'],
+    ['路线与护送','Shift + 右键连续追加路点，点友方单位跟随。按 Shift + R 打开路线模式可以撤点。普通移动或停止会清空路线。'],
+    ['下单与部署','Alt（Mac 上为 ⌥）+ 1 至 9 或 0 按图标编号生产。退格取消当前队尾。数字 1 左侧的反引号键部署完工建筑。'],
     ['战术指挥','Shift + M 标记集结点，Y 定位警报或集结点，− 和 = 缩放，/ 打开快捷键表。'],
     ['左键 / 右键','左键点选或拖框，Shift 加选，双击选屏内同类。右键移动、攻击、采矿或设置生产建筑的集结点。'],
     ['强攻与破障','按住 Ctrl 并右键点击己方或队友的单位、建筑、树林或桥梁。松开 Ctrl 后攻击继续，按 X 停火。'],
@@ -295,16 +319,16 @@ function guide(touch=coarse){
   show('guide','作战手册',`${seg('device',{pc:'键鼠操作',touch:'触屏操作'},touch?'touch':'pc')}
     <button class="action manual-link" data-act="arsenal">${icon('tank')} 装备图鉴 · 两军装备与国家特色 ${icon('next')}</button>
     <dl>${(touch?phone:keys).map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>
-    <h3>中继站与支援</h3><p>空投、弹幕和伞降从同一个账户扣支援点，最多存 100 点。一次空投花 60 点，送来一辆坦克和两名步兵。如果刚用光支援点，平时要等 60 个游戏秒才能再空投，控制中继站后只等 20 秒。弹幕花 80 点，会在 3 秒后落下 7 发炮弹。</p><p>派地面作战部队在中继站周围驻守 5 秒即可占领。控制期间，全队每人每 5 个游戏秒额外收入 60 资金，支援点每秒自动补 3 点。双方争夺时额外收入暂停，支援点恢复到平时的每秒 1 点。中继站不加快生产和超级武器充能。</p>
+    <h3>中继站与支援</h3><p>空投、弹幕和伞降从同一个账户扣支援点，最多存 100 点。一次空投花 60 点，送来一辆坦克和两名步兵。如果刚用光支援点，平时要等 60 个游戏秒才能再空投，控制中继站后只等 20 秒。据点争夺中，同一落区周围 8 格需要 35 秒恢复，可转投侧翼。战役架次受当前任务限制。弹幕花 80 点，会在 3 秒后落下 7 发炮弹。</p><p>派地面作战部队在中继站周围驻守 5 秒即可占领。控制期间，全队每人每 5 个游戏秒额外收入 60 资金，支援点每秒自动补 3 点。双方争夺时额外收入暂停，支援点恢复到平时的每秒 1 点。中继站不加快生产和超级武器充能。</p>
     <h3>战况与援防</h3><p>点左上角「战况」或按 F2 查看各席的国家、队伍和敌我关系。建筑遇袭时，附近 12 格内可还击的警戒与巡逻部队会赶来。脱战后回岗。</p><h3>抢修与破障</h3><p>选中作战部队点「破障」，再点树木或桥梁。断桥会阻断车辆与步兵。兵营训练工程师，选中后右键或轻点受损的己方建筑、友军建筑或桥面。抵达后立即修满，一次消耗一名工程师。</p>
-    <h3>剧情战役</h3><p>两条路线各八章，可直接选关。点金色目标栏或按句点键切换目标，点「电报」暂停并查看提示。盟军每关可补满支援能量一次，苏军每关可抢修全部受损地面载具一次。保住初始指挥中心，完成额外目标并取胜可获得勋章。通关纪录保存在本浏览器中。</p>
+    <h3>剧情战役</h3><p>两条路线各八章，可直接选关。点金色目标栏或按句点键切换目标，点「电报」暂停并查看提示。每章有一次专属增援，空投限架次。两封急电都会暂停，暂缓后不替你决定。保住初始指挥中心，完成额外目标并取胜可获得勋章。通关纪录保存在本浏览器中。</p>
     <h3>国家特色</h3><p>选好阵营后再选国家，每支军队仅能生产本国的专属装备。点右栏上方的国名可定位专属图标并查看科技要求。法国独有巨炮，适合架设在装甲部队的必经之路。其余盟军可选德国坦克杀手、英国狙击手、韩国玄鹰或美国伞兵。只有美国能选中机场点「伞降」，用 70 支援空降五人。苏联阵营可选苏联磁暴坦克、利比亚自爆车、古巴自爆兵或伊拉克辐射兵。磁暴坦克可移动放电，电弧能跳到邻近敌人。自爆车和自爆兵会波及友军，辐射区能持续压制地面敌人。</p>
     <h3>渡河与扩建</h3><p>工厂可生产两栖基地车。左侧“基地车”或 H 键定位车辆，命令它驶过河流。在对岸留出 4×4 平地，出现绿色轮廓时点“展开”或按 H，车辆会变为新的指挥中心。连续点“基地”或按空格可切换基地。</p>
     <h3>舰队</h3><p>推荐选择“风暴列岛”。在建筑栏造船坞，完工后点“部署”会预选一处水域，按回车或点对勾落位。船坞至少要覆盖 3 格水面。舰艇能从桥下通行。赤沙盆地没有水路。</p>
     <h3>舰队开局</h3><p>单人和局域网可在 96 × 96 或 120 × 120 地图选择“舰队开局”。每人各有一座船坞和四艘舰艇，损失后按正常科技条件重建。胜利条件与基地歼灭相同。</p>
     <h3>两栖登陆</h3><p>每艘运输船有 8 格舱位。步兵占 1 格，战车占 3 格。运输船接到命令会驶上陆地接兵，也能直接驶过海峡，在目标空地放下部队。接兵途中点“停止”可提前出发。船沉时船上部队会一同损失。海军栏底部有船坞、运兵船和舰队定位键。</p>
     <h3>潜艇与航空母舰</h3><p>船坞和雷达解锁潜艇，鱼雷专攻海面舰艇和船坞。潜艇开火后暴露 2.8 秒。驱逐舰可探测 14 格内的潜艇，潜艇、直升机和船坞分别能探测 10、8、7 格。建成机场后解锁航空母舰，盟军每波起飞三架精确打击机，苏联每波起飞两架范围轰炸机。防空火力能拦截舰载机。</p>
-    <h3>超级武器</h3><p>建好雷达、研究所或设计院，在防御栏建超武设施。保持供电 90 秒，点击右上方的专属按钮或按 V，选择地图上任意目标。5 秒后盟军闪电风暴在 8 格内连续落雷三次并瘫痪武器 8 秒，苏联核弹会伤及半径 15 格内的敌我双方，包括自己的部队、队友和建筑。伤害随距离衰减。与支援能量分开计时。</p>
+    <h3>超级武器</h3><p>建好雷达、研究所或设计院，在防御栏建超武设施。保持供电 90 秒，点击右上方的专属按钮或按 V，选择地图上任意目标。5 秒后盟军闪电风暴在 8 格内连续落雷三次并瘫痪武器与生产设施 8 秒，第一轮命中电站或敌方超武，会削减对方超级武器 35 点充能，同轮不叠加，苏联核弹会伤及半径 15 格内的敌我双方，包括自己的部队、队友和建筑。外围冲击随距离衰减，边缘建筑承受的伤害更低。与支援能量分开计时。</p>
     <h3>联光塔与地堡</h3><p>盟军建好雷达后，在防御栏建联光塔。单塔每发击倒一名普通步兵，五发摧毁一辆普通坦克。将两三座塔建在彼此 6 格内，保持供电，一轮联射就能摧毁普通坦克。两军的地堡都只占 1 格。</p>
     <h3>老兵</h3><p>累计击毁 1、3、6 个目标时晋升。每颗星使耐久、装甲、火力、速度、视野、射程增加基础值的 10%，三星共增加 30%。装甲越高，单次受伤越少。两三辆普通坦克分散站位、集中射击就能对抗三星坦克。可在设置中开启「受击显示伤害值」。</p>
     <h3>兵种与机动</h3><p>盟军擅长远程防空和高速穿插。苏联重甲与火箭炮擅长打击密集队列。所有单位在静止时会自动攻击能命中的敌人，遭到攻击也会还击。坦克能在行驶中开火，矿车和基地车有自卫机枪。树木、岩石与矿柱会阻挡地面部队。</p>
@@ -320,7 +344,8 @@ function shortcuts(){
   if(!battle||mode)return
   const sections=[
     ['选择部队',[['Q','全军'],['I','步兵'],['K','装甲'],['N','作战舰艇'],['O','空军'],['Ctrl / ⌘ + 数字','保存编队'],['数字 × 2','定位编队']]],
-    ['生产建造',[['Shift + 1–5','直达生产栏'],['Tab','下一栏'],['Shift + Tab','上一栏'],['Alt / ⌥ + 1–9','按编号生产'],['退格','取消队尾'],['反引号','部署建筑']]],
+    ['路线与护送',[['Shift + 右键','追加路点或跟随友军'],['Shift + R','编辑路线与撤点']]],
+    ['生产建造',[[ 'Shift + 1–5','直达生产栏'],['Tab','下一栏'],['Shift + Tab','上一栏'],['Alt / ⌥ + 1–9、0','按编号生产'],['退格','取消队尾'],['反引号','部署建筑']]],
     ['战术指挥',[['F2','战况与队伍'],['E / P','突击 / 巡逻'],['G / X','警戒 / 停止'],['T / R','抢站 / 定位'],['Z / C / V','空投 / 弹幕 / 超武'],['J / L / U','运输船 / 接兵 / 登陆'],['H','基地车 / 展开'],['Shift + M','队内标记'],['Ctrl + 右键','强攻 / 破障']]],
     ['战场视角',[['空格','切换基地'],['W A S D','移动视角'],['鼠标贴边','八向滚屏'],['− / =','缩小 / 放大'],['M / Y','战术地图 / 警报'],['反斜杠','定位所选'],['B / F','生产栏 / 全屏'],['Esc / 斜杠','关闭快捷键']]]
   ]
@@ -357,8 +382,9 @@ function preferences(){
 }
 function pause(){
   if(!battle||battle.over)return
+  if(!room)checkpoint(battle,toast,true)
   show('pause',room?'对战菜单':'战局暂停',`${room?'<p>联机战局仍在继续。</p>':''}
-    <div class="stack">${act('back','继续作战',true)}${battle.g.mission?act('wires','任务目标与支援'):''}${act('guide','作战手册')}${act('settings','游戏设置')}${act('exit','退出对局')}</div>`)
+    <div class="stack">${act('back','继续作战',true)}${room?'':act('saveSlot','保存当前进度')}${battle.g.mission?act('wires','任务目标与支援'):''}${act('guide','作战手册')}${act('settings','游戏设置')}${act('exit','退出对局')}</div>`)
 }
 let reportAt=0
 function situation(){
@@ -416,7 +442,7 @@ function result(){
 }
 // Let the browser present the order before building a large isometric map.
 // LAN snapshots must remain synchronous so that a later packet cannot race it.
-async function deployLocal(create){
+async function deployLocal(create,view=null){
   const plate=document.createElement('div')
   plate.className='preparing'
   plate.setAttribute('role','status')
@@ -425,10 +451,32 @@ async function deployLocal(create){
   const screen=mode
   try{
     await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
-    if(mode===screen&&!room)begin(create())
+    if(mode!==screen||room)return
+    const state=create()
+    const red=state.factions[0]==='soviet'
+    const cards=(red?['portraits-red','reinforce-red']:['portraits','reinforce-blue']).map(file=>{
+      const href='assets/'+file+'.webp'
+      // A preload is consumed by the CSS request, even on no-store hosts.
+      // A separate Image.decode() here can trigger two full downloads.
+      return new Promise(done=>{
+        let link=document.querySelector('link[rel=preload][href="'+href+'"]')
+        if(link){
+          if(link.dataset.ready||performance.getEntriesByName(link.href).length)return done()
+        }else{
+          link=document.createElement('link')
+          Object.assign(link,{rel:'preload',as:'image',href,fetchPriority:'high'})
+        }
+        link.onload=link.onerror=()=>{link.dataset.ready=1;done()}
+        if(!link.isConnected)document.head.append(link)
+      })
+    })
+    // Gate only the first catalogue. Connectivity problems must never
+    // prevent a local game with readable labels and working controls.
+    await Promise.race([Promise.all(cards),new Promise(done=>setTimeout(done,3000))])
+    if(mode===screen&&!room)begin(state,0,0,view)
   }finally{plate.remove()}
 }
-function begin(state,player=0,round=0){
+function begin(state,player=0,round=0,view=null){
   hide()
   battle?.destroy()
   menu.hidden=true
@@ -436,13 +484,23 @@ function begin(state,player=0,round=0){
   game.classList.remove('fold')
   battle=new Battle(state,player,round,room?c=>net.send(c):null,toast)
   connection()
+  const first=battle.mine.find(e=>DEFS[e.type].kind==='unit'&&!DEFS[e.type].utility)
+  if(first)warmRole(battle.faction,first.type)
   musicOn(true)
+  if(view){
+    restoreView(battle,view)
+    startMission(battle,show,true)
+    battle.world.paint(battle,0)
+    if(state.mission?.replyBy&&!mode)orders(show,battle)
+    toast('进度已恢复 · '+clock(state.time))
+    return
+  }
   startMission(battle,show)
   if(state.mission)return
   if(state.winner==null){
     if(state.time>4)toast('已恢复对局 · '+clock(state.time))
     else{
-      radio('start',2)
+      radio('start',1)
       if(state.fleetStart){
         battle.catalog('navy')
         battle.button('locateFerry')
@@ -484,6 +542,19 @@ document.addEventListener('click',e=>{
 async function handle(b){
   const {act:key,value}=b.dataset
   switch(key){
+    case 'saves':return savedGames()
+    case 'resumeSlot':{
+      try{
+        const {game,view}=await loadSlot(value)
+        if(mode==='saves'&&!battle&&!room)return deployLocal(()=>game,view)
+      }catch{toast('无法恢复该存档，请查看版本与浏览器存储权限')}
+      return
+    }
+    case 'saveSlot':
+      if(!battle||room)return
+      try{if(await saveSlot(battle,'manual'))toast('进度已保存 · 主菜单点「续战」恢复')}
+      catch{toast('保存失败，请检查可用存储空间')}
+      return
     case 'campaign':
       if(battle)home()
       return brief(show)
@@ -561,7 +632,7 @@ async function handle(b){
     case 'pause':return pause()
     case 'back':return back()
     case 'audio':settings.mute=!settings.mute;updateAudio();return refreshTools()
-    case 'exit':return show('exit','确认撤离？',`<p>${room?.mode==='coop'?'确认退出后，两位指挥官将一起投降。':room?'退出后你的席位将投降，其他队友可以继续作战。':'本局进度将丢失。'}</p><div class="row">${act('back','取消')}${act('leave','确认退出',true)}</div>`)
+    case 'exit':return show('exit','确认撤离？',`<p>${room?.mode==='coop'?'确认退出后，两位指挥官将一起投降。':room?'退出后你的席位将投降，其他队友可以继续作战。':battle.saveFailed?'自动存档不可用，离开会丢失未保存的进度。':'离开后可从主菜单「续战」恢复上次存档。'}</p><div class="row">${act('back','取消')}${act('leave','确认退出',true)}</div>`)
     case 'leave':net?.leave();return home()
     default:if(!mode)battle?.button(key,value)
   }
@@ -649,6 +720,10 @@ function screenChanged(){
 desktopMode.addEventListener?.('change',screenChanged)
 document.addEventListener('fullscreenchange',screenChanged)
 document.addEventListener('webkitfullscreenchange',screenChanged)
+window.addEventListener('pagehide',()=>{if(!room)checkpoint(battle,toast,true)})
+window.addEventListener('beforeunload',e=>{
+  if(!room&&battle&&!battle.over&&battle.saveFailed){e.preventDefault();e.returnValue=true}
+})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!room&&!mode)pause()})
 const portrait=matchMedia('(orientation:portrait) and (pointer:coarse)')
 function orientationChanged(){
@@ -677,6 +752,7 @@ function frame(ms){
       battle.world.finishTime+=(room?1.5:settings.speed)*delta
       battle.world.paint(battle,delta)
     }else if((!mode||room)&&(!paused()||battle.g.winner!=null))battle.advance(delta,ms)
+    if(!room)checkpoint(battle,toast)
     if(mode==='situation'&&room&&ms-reportAt>500)refreshReport()
     if(battle.g.winner!=null){
       if(!battle.endFrame&&!mode&&!battle.reduced&&battle.world.visibleCollapse())battle.endFrame=ms+1700
@@ -696,6 +772,7 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
   }
 }
 refreshTools()
+refreshSlots()
 if(pagesMode){
   menu.querySelector('[data-act=campaign] span').textContent='剧情战役'
   menu.querySelector('nav').inert=false
