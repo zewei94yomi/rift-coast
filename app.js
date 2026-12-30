@@ -1,4 +1,4 @@
-import {checkpoint,slots,saveSlot,loadSlot,restoreView} from './checkpoint.js'
+import {checkpoint,slots,saveSlot,loadSlot,restoreView,compatibleSave,rematchOptions} from './checkpoint.js'
 import {flankOrder,chapters,brief,archive,debrief,orders,aid,locate,missionSettings,startMission} from './story.js'
 import {dossier} from './china.js'
 import {prologue} from './cinema.js'
@@ -97,19 +97,25 @@ function hide(){
 async function refreshSlots(){
   try{$('continueSlot').hidden=!(await slots()).length}catch{$('continueSlot').hidden=true}
 }
-async function savedGames(){
+function saveTitle(record){
+  const {chapter,stage,seed,time}=record
+  return (chapter?chapters[chapter]?.place+' / 第 '+stage+' 阶段':BATTLEFIELDS[seed-1])+' · '+clock(time)
+}
+async function savedGames(history=false){
   let records
   try{records=await slots()}catch{return toast('无法读取本机存档')}
   const labels={solo:'遭遇战',campaign:'战役',wire:'电报决策前',manual:'手动'}
-  show('saves','继续作战',`<p>此浏览器的本地存档 · 同类存档自动更新</p><div class="stack" id="saveSlots"></div>`)
+  const hasHistory=records.some(m=>m.slot.endsWith('Previous'))
+  show('saves','继续作战',`${hasHistory?seg('savePage',{now:'当前进度',old:'上次对局'},history?'old':'now'):'<p>存档仅保存在此浏览器</p>'}<div class="stack" id="saveSlots"></div>`)
+  records=records.filter(m=>m.slot.endsWith('Previous')===history)
   for(const record of records){
     const {chapter,slot,time,stage,seed,at,objective,version}=record
     const el=document.createElement('button')
     el.className='action slot-entry'
     el.dataset.act='resumeSlot';el.dataset.value=slot
     const title=document.createElement('b'),note=document.createElement('small')
-    title.textContent=labels[slot]+' · '+(chapter?chapters[chapter]?.place+' / 第 '+stage+' 阶段':BATTLEFIELDS[seed-1])+' · '+clock(time)
-    el.disabled=version!==RULES_VERSION
+    title.textContent=labels[slot.replace(/Previous$/,'')]+' · '+saveTitle(record)
+    el.disabled=!compatibleSave(version)
     note.textContent=el.disabled?'版本 '+version+' 与当前规则不兼容':(objective?objective+'　':'')+new Date(at).toLocaleString()
     el.append(title,note);$('saveSlots').append(el)
   }
@@ -139,7 +145,7 @@ function back(){
     if($('invitePanel'))$('invitePanel').hidden=true
     return
   }
-  if((mode==='settings'||mode==='guide'||mode==='exit'||mode==='fullscreen')&&battle)return pause()
+  if((mode==='overwrite'||mode==='settings'||mode==='guide'||mode==='exit'||mode==='fullscreen')&&battle)return pause()
   hide()
 }
 function soloOptions(){
@@ -321,7 +327,7 @@ function guide(touch=coarse){
     <dl>${(touch?phone:keys).map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>
     <h3>中继站与支援</h3><p>空投、弹幕和伞降从同一个账户扣支援点，最多存 100 点。一次空投花 60 点，送来一辆坦克和两名步兵。如果刚用光支援点，平时要等 60 个游戏秒才能再空投，控制中继站后只等 20 秒。据点争夺中，同一落区周围 8 格需要 35 秒恢复，可转投侧翼。战役架次受当前任务限制。弹幕花 80 点，会在 3 秒后落下 7 发炮弹。</p><p>派地面作战部队在中继站周围驻守 5 秒即可占领。控制期间，全队每人每 5 个游戏秒额外收入 60 资金，支援点每秒自动补 3 点。双方争夺时额外收入暂停，支援点恢复到平时的每秒 1 点。中继站不加快生产和超级武器充能。</p>
     <h3>战况与援防</h3><p>点左上角「战况」或按 F2 查看各席的国家、队伍和敌我关系。建筑遇袭时，附近 12 格内可还击的警戒与巡逻部队会赶来。脱战后回岗。</p><h3>抢修与破障</h3><p>选中作战部队点「破障」，再点树木或桥梁。断桥会阻断车辆与步兵。兵营训练工程师，选中后右键或轻点受损的己方建筑、友军建筑或桥面。抵达后立即修满，一次消耗一名工程师。</p>
-    <h3>剧情战役</h3><p>两条路线各八章，可直接选关。点金色目标栏或按句点键切换目标，点「电报」暂停并查看提示。每章有一次专属增援，空投限架次。两封急电都会暂停，暂缓后不替你决定。保住初始指挥中心，完成额外目标并取胜可获得勋章。通关纪录保存在本浏览器中。</p>
+    <h3>剧情战役</h3><p>两条路线各八章，可直接选关。点金色目标栏或按句点键切换目标，点「电报」暂停并查看提示。每章有一次专属增援，空投限架次。两封急电都会暂停，暂缓后不替你决定。战役中继站每段资金有限，推进急电后补足，支援充能持续。保住初始指挥中心，完成额外目标并取胜可获得勋章。通关纪录保存在本浏览器中。</p>
     <h3>国家特色</h3><p>选好阵营后再选国家，每支军队仅能生产本国的专属装备。点右栏上方的国名可定位专属图标并查看科技要求。法国独有巨炮，适合架设在装甲部队的必经之路。其余盟军可选德国坦克杀手、英国狙击手、韩国玄鹰或美国伞兵。只有美国能选中机场点「伞降」，用 70 支援空降五人。苏联阵营可选苏联磁暴坦克、利比亚自爆车、古巴自爆兵或伊拉克辐射兵。磁暴坦克可移动放电，电弧能跳到邻近敌人。自爆车和自爆兵会波及友军，辐射区能持续压制地面敌人。</p>
     <h3>渡河与扩建</h3><p>工厂可生产两栖基地车。左侧“基地车”或 H 键定位车辆，命令它驶过河流。在对岸留出 4×4 平地，出现绿色轮廓时点“展开”或按 H，车辆会变为新的指挥中心。连续点“基地”或按空格可切换基地。</p>
     <h3>舰队</h3><p>推荐选择“风暴列岛”。在建筑栏造船坞，完工后点“部署”会预选一处水域，按回车或点对勾落位。船坞至少要覆盖 3 格水面。舰艇能从桥下通行。赤沙盆地没有水路。</p>
@@ -420,6 +426,12 @@ function refreshReport(){
   const list=$('report-seats'),html=rows.join('')
   if(list.dataset.snapshot!==html){list.dataset.snapshot=html;list.innerHTML=html}
 }
+function turningPoints(events=[]){
+  if(!events.length)return ''
+  return `<section class="turning-points" aria-label="战局转折">${events.map(e=>
+    `<div><time>${clock(e.time)}</time><span>${e.label}</span><small>${e.x==null?'':'坐标 '+e.x+' · '+e.y}</small></div>`
+  ).join('')}</section>`
+}
 function result(){
   if(battle.g.mission){
     stopStory()
@@ -437,7 +449,7 @@ function result(){
   show('result',battle.g.winner===-1?'战局平局':won?'作战胜利':'作战失败',`<p>${BATTLEFIELDS[battle.g.seed-1]||'断桥河谷'}　·　${clock(battle.g.time)}　·　${armies[battle.faction]} · ${COUNTRIES[battle.country].name}　·　${room?(room.mode==='coop'?'合作迎敌':'局域网对战'):difficultyLabel}</p>
     ${battle.g.control?`<p>据点争夺　我方 ${Math.floor(battle.g.control.scores[0])} 秒　/　敌方 ${Math.floor(battle.g.control.scores[1])} 秒</p>`:''}
     ${stats?`<div class="results">${Object.entries({income:'总收入',built:'建造',trained:'生产',destroyed:'摧毁',lost:'损失'}).map(([k,l])=>`<div><small>${l}</small><b>${stats[k].toLocaleString()}</b></div>`).join('')}</div>`:''}
-    ${recap}${room&&!host?'<p>等待房主发起下一局。</p>':''}
+    ${turningPoints(battle.me.highlights)}${recap}${room&&!host?'<p>等待房主发起下一局。</p>':''}
     <div class="row">${act('leave','返回主菜单')}${host?act('reopen','返回房间'):''}${room?(host?act('start','再战一局',true,!(room.canStart??room.connected.every(Boolean))):''):act('deploy','再战一局',true)}</div>`,false,'')
 }
 // Let the browser present the order before building a large isometric map.
@@ -454,6 +466,8 @@ async function deployLocal(create,view=null){
     if(mode!==screen||room)return
     const state=create()
     const red=state.factions[0]==='soviet'
+    const first=state.entities.find(e=>e.owner===0&&DEFS[e.type].kind==='unit'&&!DEFS[e.type].utility)
+    const call=first&&warmRole(state.factions[0],first.type)
     const cards=(red?['portraits-red','reinforce-red']:['portraits','reinforce-blue']).map(file=>{
       const href='assets/'+file+'.webp'
       // A preload is consumed by the CSS request, even on no-store hosts.
@@ -470,9 +484,9 @@ async function deployLocal(create,view=null){
         if(!link.isConnected)document.head.append(link)
       })
     })
-    // Gate only the first catalogue. Connectivity problems must never
+    // Prepare the starting squad's calls under the existing time limit. Connectivity problems must never
     // prevent a local game with readable labels and working controls.
-    await Promise.race([Promise.all(cards),new Promise(done=>setTimeout(done,3000))])
+    await Promise.race([Promise.all([...cards,call]),new Promise(done=>setTimeout(done,3000))])
     if(mode===screen&&!room)begin(state,0,0,view)
   }finally{plate.remove()}
 }
@@ -543,6 +557,7 @@ async function handle(b){
   const {act:key,value}=b.dataset
   switch(key){
     case 'saves':return savedGames()
+    case 'savePage':return savedGames(value==='old')
     case 'resumeSlot':{
       try{
         const {game,view}=await loadSlot(value)
@@ -550,11 +565,23 @@ async function handle(b){
       }catch{toast('无法恢复该存档，请查看版本与浏览器存储权限')}
       return
     }
-    case 'saveSlot':
-      if(!battle||room)return
-      try{if(await saveSlot(battle,'manual'))toast('进度已保存 · 主菜单点「续战」恢复')}
-      catch{toast('保存失败，请检查可用存储空间')}
+    case 'saveSlot':case 'overwrite':{
+      const current=battle
+      if(!current||room)return
+      try{
+        if(key==='saveSlot'){
+          const old=(await slots()).find(s=>s.slot==='manual')
+          if(mode!=='pause'||current!==battle)return
+          if(old&&(old.matchId!==current.matchId||old.time>current.g.time)){
+            show('overwrite','替换手动存档？',`<p id="oldSaveTitle"></p><p>被替换的对局会保留在「续战 → 上次对局」。</p><div class="row">${act('back','保留原档')}${act('overwrite','确认保存',true)}</div>`)
+            $('oldSaveTitle').textContent=saveTitle(old)+' · '+new Date(old.at).toLocaleString()
+            return
+          }
+        }else pause()
+        if(await saveSlot(current,'manual'))toast('进度已保存 · 主菜单点「续战」恢复')
+      }catch{toast('保存失败，请检查可用存储空间')}
       return
+    }
     case 'campaign':
       if(battle)home()
       return brief(show)
@@ -578,6 +605,7 @@ async function handle(b){
     case 'situation':return situation()
     case 'specialty':hide();return battle.button('national')
     case 'storyAid':hide();return aid(battle)
+    case 'storyRepair':hide();return aid(battle,'repair')
     case 'solo':return solo()
     case 'seed':
       if(mode==='lobby')return net.configure({seed:Number(value)})
@@ -612,7 +640,10 @@ async function handle(b){
       }
       return solo()
     case 'rules':control=value==='control';fleetStart=value==='fleet';if(control||fleetStart)formation='1v1';return solo()
-    case 'deploy':return deployLocal(()=>createGame(soloOptions()))
+    case 'deploy':{
+      const opening=battle?.over&&!room?rematchOptions(battle.g):soloOptions()
+      return deployLocal(()=>Object.assign(createGame(opening),{opening}))
+    }
     case 'lan':return lan()
     case 'join':return net.join($('code').value)
     case 'create':return net.create({mode:'custom',faction,country:playerCountry[faction]})

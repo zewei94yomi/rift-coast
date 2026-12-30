@@ -271,3 +271,19 @@
 @media(max-width:800px){#dialog .wire-teams{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 #dialog .wire-alert{font-weight:700;color:#ffcc7d}
+
+/* Field requisitions remain readable at phone widths. */
+#dialog .wire-teams small b,#dialog .missed-wire b{display:block;color:#ffda88}
+#dialog .fork button small{display:block;line-height:1.35;margin-top:.4em}
+#dialog .field-repair{display:flex;align-items:center;justify-content:space-between;gap:.6em;flex-wrap:wrap;padding:.5em .7em;border-left:2px solid #7fd7bb;background:#0b2626}
+#dialog .field-repair span{font-size:.9em;line-height:1.45;color:#bfe3d5}
+#dialog .field-repair button{min-height:42px}
+#storyHud button.field-ready{position:relative}
+#storyHud button.field-ready:after{content:"";position:absolute;inset:3px 3px auto auto;width:7px;height:7px;border-radius:50%;background:#ffd481;box-shadow:0 0 0 1px #38241b,0 0 6px #f7a850}
+@media(max-height:400px) and (min-width:620px){
+ #dialog[data-screen=orders] .wire-teams{margin:.2em 0 0;padding:.2em 0;gap:3px}
+ #dialog[data-screen=orders] .wire-teams label{padding:.35em .45em}
+ #dialog[data-screen=orders] .wire-teams small{display:inline;margin-left:.55em}
+ #dialog[data-screen=orders] .wire-teams small b{display:block}
+ #dialog[data-screen=orders] .fork button small{margin-top:.18em}
+}

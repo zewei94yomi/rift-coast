@@ -26,7 +26,7 @@ export function contextFor(b,p,touch){
   if(e){
     const d=defFor(g,e.owner,e.type),friendly=allied(e.owner,who,g)
     if(!friendly||ctrl&&units.some(u=>u.id!==e.id)){
-      if(!units.some(u=>u.id!==e.id&&acceptsTarget(u,e)))return ['blocked','无法攻击 · '+d.name]
+      if(!units.some(u=>u.id!==e.id&&acceptsTarget(u,e,g)))return ['blocked','无法攻击 · '+d.name]
       return [d.flying?'antiAir':d.kind==='building'?'siege':'attack',friendly?'Ctrl + 右键 · 强攻'+(e.owner===who?'己方':'队友')+d.name:(d.flying?'拦截':d.kind==='building'?'攻坚':'攻击')+' · '+d.name]
     }
     if(repair&&d.kind==='building'&&e.hp<maxHp(g,e))return ['repair','抢修 · '+d.name]

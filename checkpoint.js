@@ -28,16 +28,32 @@ async function read(table,key){
 export async function slots(){
   return (await read('index')).sort((a,b)=>b.at-a.at)
 }
+export const compatibleSave=version=>version===RULES_VERSION||version==='16.0'
+
+// Old saves contain resolved nations. New matches keep the original random
+// selections as well, so only those seats draw again on rematch.
+export function rematchOptions(game){
+  if(game.opening)return structuredClone(game.opening)
+  const {seed,mode,countries,factions,teams,bots,superWeapons}=game
+  return {seed,mode,countries,factions,teams,bots,superWeapons,
+    control:!!game.control,fleetStart:!!game.fleetStart,ai:bots[1]??false}
+}
 export async function loadSlot(slot){
   const data=await read('states',slot)
-  if(!data||data.version!==RULES_VERSION)throw Error('旧版存档不能在当前版本继续')
+  if(!data||!compatibleSave(data.version))throw Error('旧版存档不能在当前版本继续')
   const game=resumeSimulation(data)
+  if(data.version==='16.0'&&game.mission){
+    const {migrateMission16}=await import('./missions.js')
+    migrateMission16(game)
+  }
   const {view}=data
+  view.matchId=data.matchId
   if(!view||view.known.length!==game.size*6*Math.ceil(game.size*6/32))throw Error('存档视野不完整')
   return {game,view}
 }
 export function restoreView(b,v){
   const w=b.world
+  b.matchId=v.matchId
   w.cam=v.cam;w.zoom=v.zoom
   w.fog.known.set(v.known)
   w.fog.ores=v.ores
@@ -53,17 +69,31 @@ export async function saveSlot(b,slot){
   if(!b.world?.fog||b.send||b.over||b.g.winner!=null)return false
   const {g,world:w}=b
   const version=RULES_VERSION
-  const meta={version,slot,at:Date.now(),time:g.time,chapter:g.mission?.id,stage:g.mission?.stage,
+  const matchId=b.matchId??=Date.now()+'-'+Math.random().toString(36).slice(2)
+  const meta={version,slot,matchId,at:Date.now(),time:g.time,chapter:g.mission?.id,stage:g.mission?.stage,
     seed:g.seed,objective:g.mission?.objective||'',difficulty:g.mission?.difficulty}
-  const snapshot={...saveSimulation(g),version,view:{cam:w.cam,zoom:w.zoom,known:w.fog.known,
+  const snapshot={...saveSimulation(g),version,matchId,view:{cam:w.cam,zoom:w.zoom,known:w.fog.known,
     ores:w.fog.ores,groups:b.groups,selected:[...b.selected],tab:b.tab,lastEvent:b.lastEvent}}
   return new Promise((ok,fail)=>{
     const tx=db.transaction(['index','states'],'readwrite')
-    tx.oncomplete=()=>ok(true)
+    tx.oncomplete=()=>{b.activeSlot=slot;ok(true)}
     tx.onabort=()=>fail(tx.error||Error('存档中断'))
     try{
-      tx.objectStore('states').put(snapshot,slot)
-      tx.objectStore('index').put(meta,slot)
+      // Queue all reads before writes. IDB clones the new game now, while
+      // both the old state and the matching index are still in one transaction.
+      const states=tx.objectStore('states'), index=tx.objectStore('index')
+      if(slot==='manual'||slot!=='wire'&&b.activeSlot!==slot){
+        const prev=index.get(slot), previous=states.get(slot)
+        previous.onsuccess=()=>{
+          if(prev.result&&previous.result&&(prev.result.matchId!==matchId||prev.result.time>meta.time)){
+            const backup=slot+'Previous'
+            states.put(previous.result,backup)
+            index.put({...prev.result,slot:backup},backup)
+          }
+        }
+      }
+      states.put(snapshot,slot)
+      index.put(meta,slot)
     }catch(error){tx.abort();fail(error)}
   })
 }

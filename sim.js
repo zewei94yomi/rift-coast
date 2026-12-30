@@ -90,7 +90,7 @@ export const DEFS = {
   cutter: unit('快艇','高速侦察快艇，机枪扫射，可防空',285,440,5,'shipyard',[],5.4,15,6.5,13,.34,
     {naval:true,antiAir:true,vsInfantry:1.6,mobileGun:true}),
   destroyer: unit('驱逐舰','双发巡航导弹，远距离对空对海，支援沿岸部队',730,940,10,'shipyard',[],3.55,15,11.5,50,1.9,
-    {naval:true,antiAir:true,vsAir:1.55,burst:2,mobileGun:true}),
+    {naval:true,antiAir:true,vsAir:1.7,burst:2,mobileGun:true}),
   cruiser: unit('巡洋舰','超远距离棱光主炮，可贯穿多重目标，兼顾防空',1250,1700,18,'shipyard',['lab'],2.45,18,15,190,3,
     {naval:true,antiAir:true,pierce:4.5,vsBuilding:1.4,mobileGun:true}),
   transport: unit('运输船','两栖气垫船，载量 8 格。步兵占 1 格，战车占 3 格，可直接驶上陆地',585,800,8,'shipyard',[],4.5,11,4.5,10,.54,
@@ -519,6 +519,7 @@ function updateBeacon(g,s,dt) {
         b.progress=0
         s.beaconClock=0
         emit(g,'capture',b)
+        for(let i=0;i<g.players.length;i++)recordTurn(g,i,'relay',side(i,g)===b.owner?'我方夺取中继站':'敌方占领中继站',b)
       }
     }
   }
@@ -541,8 +542,12 @@ function updateBeacon(g,s,dt) {
     // Fixed-point rounding keeps the displayed integer in sync with the price check.
     p.charge=Math.min(100,Math.round((p.charge+dt*(held ? 3 : 1))*1000)/1000)
     if (payday && held) {
-      p.money+=60
-      p.stats.income+=60
+      // Dispatches reopen a finite requisition budget. Radio charge remains independent.
+      const supply=i===0&&g.mission?.supply
+      const grant=supply?Math.min(60,supply.relayLeft):60
+      if(supply)supply.relayLeft-=grant
+      p.money+=grant
+      p.stats.income+=grant
     }
   }
 }
@@ -577,6 +582,13 @@ export function expeditionLiftLock(g,owner,kind){
   return ''
 }
 
+export function activeDropZones(g,owner) {
+  const p=g.players[owner]
+  if(!g.control||!p)return []
+  // v16 saves contain only the most recent drop.
+  return (p.dropZones??(p.dropZone?[p.dropZone]:[])).filter(z=>z.until>g.time+1e-6)
+}
+
 export function canSupport(g,owner,kind,x,y) {
   if (!g || g.winner!==null || !validOwner(g,owner)) return '对局未开始或已结束'
   if (g.eliminated?.[owner]) return '当前席位已退出作战'
@@ -601,9 +613,9 @@ export function canSupport(g,owner,kind,x,y) {
   if (team) {
     // Timed control games reward a second landing on the flank. Each
     // commander has their own landing exclusion, not a global ability lock.
-    const zone=g.control&&p.dropZone
-    if(zone&&zone.until>g.time+1e-6&&distance2(zone,{x,y})<=sq(DROP_ZONE_RADIUS)){
-      return '此处空域恢复中 · '+Math.ceil(zone.until-g.time)+' 秒后再投，或移到 8 格外'
+    const zone=activeDropZones(g,owner).reverse().find(z=>distance2(z,{x,y})<=sq(DROP_ZONE_RADIUS))
+    if(zone){
+      return '此处空域恢复中 · '+Math.ceil(zone.until-g.time-1e-6)+' 秒后再投，或移到 8 格外'
     }
     if(kind==='paradrop' && !owns(g,owner,'airfield')) return '需要盟军机场'
     if (committed(g,owner)+team.length>MAX_UNITS) return '空投需要 '+team.length+' 个空余部队名额'
@@ -660,6 +672,10 @@ function resolveSupport(g,s) {
       if (g.superWeapons===false) continue
       const {radius,waves}=superFor(g,owner)
       emit(g,'super',strike)
+      for(let i=0;i<g.players.length;i++){
+        if(i===owner||g.entities.some(e=>e.owner===i&&living(e)&&distance2(e,strike)<=radius*radius))
+          recordTurn(g,i,'strike',(owner===i?'发射':allied(owner,i,g)?'友方':'敌方')+(waves?'闪电风暴':'核弹')+'落点',strike)
+      }
       if (waves) {
         lightning(g,strike,true)
         s.storms.push({strike,waves,index:1})
@@ -686,7 +702,7 @@ function resolveSupport(g,s) {
         continue
       }
       team.forEach((type,n)=>spawn(g,owner,type,spots[n].x,spots[n].y))
-      if(g.control)g.players[owner].dropZone={x,y,until:strike.time+35}
+      if(g.control)g.players[owner].dropZones=[...activeDropZones(g,owner),{x,y,until:strike.time+35}]
       emit(g,'drop',strike)
     } else s.shells.push(...barrageShells(strike))
   }
@@ -712,6 +728,19 @@ function resolveSupport(g,s) {
   }
 }
 
+// One entry per turning point. Keep only owner-visible information so a
+// reconnect cannot disclose an unseen enemy's position or power losses.
+function recordTurn(g,owner,kind,label,site){
+  if(g.mission||!g.players[owner])return
+  const log=g.players[owner].highlights??=[]
+  const old=log.findIndex(event=>event.kind===kind)
+  if(old>=0){
+    if(kind==='blackout'||kind==='mining')return
+    log.splice(old,1)
+  }
+  log.push({kind,label,time:g.time,x:site&&Math.floor(site.x),y:site&&Math.floor(site.y)})
+}
+
 export function updateBase(g) {
   const N=g.size
   const s = runtime.get(g)
@@ -730,6 +759,10 @@ export function updateBase(g) {
     for (let y=e.y-r; y<e.y+r; y++) for (const grid of [s.blocked,s.naval,s.amphibious]) {
       grid.fill(1,y*N+e.x-r,y*N+e.x+r)
     }
+  }
+  for(const [owner,p] of g.players.entries()){
+    if(p.used>p.power&&g.time>0)recordTurn(g,owner,'blackout','首次缺电 · '+p.used+' / '+p.power,
+      g.entities.find(e=>e.owner===owner&&building(e)&&living(e)&&defFor(g,owner,e.type).power<0))
   }
   // Equipment state travels with the entity, including visible enemy sites.
   for (const e of g.entities) {
@@ -891,6 +924,8 @@ function deploy(g, source, type) {
 }
 
 function assign(s, e, order, goal, target) {
+  if(e.routeBlocked)delete e.routeBlocked
+  if(e.mineBlocked)delete e.mineBlocked
   if(e.route)delete e.route
   if(e.following)delete e.following
   if(e.unloadBlocked)delete e.unloadBlocked
@@ -900,6 +935,13 @@ function assign(s, e, order, goal, target) {
   e.goal = goal ? {x:goal.x, y:goal.y} : undefined
   e.moving = false
   s.orders.set(e.id, {cooldown, salvo, home:{x:e.x,y:e.y}, target})
+}
+
+function advancePoint(s,e){
+  const [next,...rest]=e.route||[]
+  if(!next)return assign(s,e,'guard')
+  assign(s,e,'move',next)
+  if(rest.length)e.route=rest
 }
 
 // Embarked troops are absent from the battlefield and all targeting indexes.
@@ -1038,12 +1080,13 @@ function detected(g,owner,e){
 }
 export const spottedBy=(g,owner,e)=>allied(owner,e.owner,g)||(visible(g,owner,e.x,e.y)&&detected(g,owner,e))
 function torpedoLine(g,a,b){
-  const s=runtime.get(g)
-  const n=Math.ceil(Math.sqrt(distance2(a,b))*2)
+  const s=runtime.get(g),map=s?null:terrainMap(g)
+  const n=Math.max(1,Math.ceil(Math.sqrt(distance2(a,b))*2))
   for(let i=1;i<=n;i++){
     const x=a.x+(b.x-a.x)*i/n,y=a.y+(b.y-a.y)*i/n
     if(b.type==='shipyard'&&Math.max(Math.abs(x-b.x),Math.abs(y-b.y))<1.51)break
-    if(s.water[tile(s,x,y)])return false
+    const k=tile(g,x,y)
+    if(s?s.water[k]:map[k]!=='water'&&map[k]!=='bridge')return false
   }
   return true
 }
@@ -1097,10 +1140,17 @@ function flyWings(g,s,dt){
 }
 
 
-export function acceptsTarget(e,target) {
+export function acceptsTarget(e,target,g) {
   const d=DEFS[e?.type],t=DEFS[target?.type]
   if (!d || !t) return false
-  if (e.type==='submarine') return !!t.naval || target.type==='shipyard'
+  if (e.type==='submarine') {
+    if(!t.naval&&target.type!=='shipyard')return false
+    if(!g)return true
+    // A distant ship can be approached around an island. Check that the
+    // endpoint is wet now, then require the full line in firing range.
+    const from=distance2(e,target)>sq(rangeTo(g,e,target))?target:e
+    return torpedoLine(g,from,target)
+  }
   return d.range>0 && (t.flying ? !!d.antiAir : !d.airOnly)
 }
 
@@ -1141,6 +1191,10 @@ function issueOrders(g,owner,c,units) {
     const sites = units.filter(building)
     if (!sites.length) return '请先选择己方建筑'
     if (kind === 'rally' && !hasPoint) return '请选择集结点'
+    if (kind==='sell') {
+      const site=sites.find(e=>e.missionSite)
+      if (site) return site.missionSite+'是任务设施，不能出售'
+    }
     let changed = false
     for (const e of sites) {
       const d=defFor(g,e.owner,e.type)
@@ -1172,7 +1226,7 @@ function issueOrders(g,owner,c,units) {
     if (kind==='forceAttack') {
       if (!allied(target.owner,owner,g)) return '请选择己方或队友目标'
     } else if (allied(target.owner,owner,g)) return '不能攻击己方或友军目标'
-    const attackers=units.filter(e => e!==target && acceptsTarget(e,target) &&
+    const attackers=units.filter(e => e!==target && acceptsTarget(e,target,g) &&
       (!building(e) || distance2(e,target)<=sq(rangeTo(g,e,target))))
     if (!attackers.length) return '所选部队无法攻击该目标'
     for (const e of attackers) assign(s,e,'attack',target,target.id)
@@ -1185,6 +1239,10 @@ function issueOrders(g,owner,c,units) {
     return true
   }
   if (!mobile.length) return '请先选择己方部队'
+  if(kind==='skipPoint'){
+    for(const e of mobile)if(e.routeBlocked)advancePoint(s,e)
+    return true
+  }
   if(kind==='undoPoint'){
     for(const e of mobile){
       if(e.route?.length)e.route.pop()
@@ -1215,7 +1273,7 @@ function issueOrders(g,owner,c,units) {
     if (!trucks.length) return '请先选择采矿车'
     const depot = g.entities.find(e=>e.owner===owner && e.type==='refinery' &&
       Math.max(Math.abs(x-e.x),Math.abs(y-e.y))<=1.5)
-    const ore = g.ores.filter(o=>o.amount>0).sort((a,b)=>distance2(c,a)-distance2(c,b))[0]
+    const ore = g.ores.filter(o=>knownOre(g,s,owner,o)).sort((a,b)=>distance2(c,a)-distance2(c,b))[0]
     if (!ore && !trucks.some(e=>e.cargo)) return '矿石已采尽'
     for (const e of trucks) {
       assign(s,e,kind,ore)
@@ -1529,17 +1587,68 @@ function deliveryRoute(g,e,o,s){
   }
 }
 
-function harvest(g,e,o,dt) {
-  if (!o.ore || !o.ore.amount) {
-    let best=Infinity
-    o.ore=null
-    for (const ore of g.ores) {
-      if (!ore.amount || o.skip===ore && o.retry>g.time) continue
-      const d=distance2(ore,e)
-      if (d<best) { best=d; o.ore=ore }
-    }
-    e.goal=o.ore ? {x:o.ore.x,y:o.ore.y} : undefined
+// Orders, including automatic retargeting, must not inspect unseen deposits.
+function knownOre(g,s,owner,ore){
+  const team=side(owner,g)
+  const empty=(s.emptyOre??={})[team]??=new Set()
+  if(ore.amount&&!empty.has(ore))return true
+  if(visible(g,owner,ore.x,ore.y)){
+    if(ore.amount)empty.delete(ore)
+    else empty.add(ore)
   }
+  return !empty.has(ore)
+}
+
+function miningRoute(g,e,o,s){
+  if(o.mineRevision!==s.revision){
+    o.mineRevision=s.revision
+    o.excluded=null
+    o.retry=0
+  }
+  if(!o.ore&&o.retry>g.time&&o.retryTick===s.oreTick)return
+  // One unsuccessful A* exhausts this connected component. Reuse its marks
+  // for every other deposit until a real change in passability.
+  for(let pass=0;pass<2;pass++){
+    if(!o.ore || !knownOre(g,s,e.owner,o.ore)){
+      let best=Infinity
+      o.ore=null
+      for(const ore of g.ores){
+        const d=distance2(ore,e)
+        if(d>=best||o.excluded?.has(ore)||!knownOre(g,s,e.owner,ore))continue
+        // Stay by a depleted, regenerating field rather than driving blind
+        // into enemy territory. A sealed field warrants scouting a new one.
+        if(!o.excluded&&!visible(g,e.owner,ore.x,ore.y))continue
+        if(e.cargo&&d>144)continue
+        best=d
+        o.ore=ore
+      }
+      e.goal=o.ore ? {x:o.ore.x,y:o.ore.y} : undefined
+    }
+    if(!o.ore)break
+    const to=tile(g,o.ore.x,o.ore.y)
+    if(o.to!==to||o.revision!==s.revision){
+      const start=tile(g,e.x,e.y), path=findPath(s,start,to,s.blocked)
+      if(start!==to&&path[0]!==to){
+        o.excluded=new Set(g.ores.filter(a=>s.closed[tile(g,a.x,a.y)]!==s.search))
+        o.ore=null
+        continue
+      }
+      Object.assign(o,{path,to,revision:s.revision})
+    }
+    if(e.mineBlocked)delete e.mineBlocked
+    return
+  }
+  e.goal=undefined
+  if(o.excluded?.size){
+    if(!e.mineBlocked)recordTurn(g,e.owner,'mining','采矿路线中断',e)
+    e.mineBlocked=true
+  }else delete e.mineBlocked
+  o.retry=g.time+2
+  o.retryTick=s.oreTick
+}
+
+function harvest(g,e,o,dt) {
+  if(!o.returning&&e.cargo<300)miningRoute(g,e,o,runtime.get(g))
   if (e.cargo>=300 || (e.cargo && !o.ore)) o.returning=true
   if (o.returning) {
     const s=runtime.get(g)
@@ -1547,6 +1656,7 @@ function harvest(g,e,o,dt) {
     const depot=o.destination
     if(!depot){
       e.goal=undefined
+      if(!e.unloadBlocked)recordTurn(g,e.owner,'mining','矿车无法卸货',e)
       e.unloadBlocked=true
       return
     }
@@ -1570,9 +1680,7 @@ function harvest(g,e,o,dt) {
   if (!o.ore) return
   if (distance2(o.ore,e)>.3) {
     if (navigate(g,e,o,o.ore,dt) && distance2(o.ore,e)>.3) {
-      o.skip=o.ore
-      o.retry=g.time+20
-      o.ore=null
+      o.to=undefined
     }
     return
   }
@@ -1587,6 +1695,11 @@ function rangeTo(g,e,target) {
   const extension=target.key==null&&building(target) ? DEFS[target.type].size*.45 : 0
   // Keep the edge inclusive after subtracting fractional world coordinates.
   const factor=rankFactor(e)
+  // Bombing a gun emplacement requires crossing its defensive perimeter,
+  // even for a veteran pilot. Other bombing runs retain their full reach.
+  if (d.flying && target.type==='flak') {
+    return Math.min(d.range*factor,defFor(g,target.owner,'flak').range)+1e-9
+  }
   return Math.min(d.sight*factor,d.range*factor+extension)+1e-9
 }
 
@@ -1600,7 +1713,7 @@ function acquire(g,e,o,moving=false) {
   const pursue=!moving && !building(e) && !d.utility && e.order!=='stop'
   const previous=s.entities.get(o.focus)
   const canFollow=a=>pursue && (e.order!=='guard' || distance2(o.home,a)<=maxSight || o.revengeUntil>g.time && a.id===o.aggressor)
-  if (o.scan>g.time && (!previous || (living(previous) && detected(g,e.owner,previous) && distance2(e,previous)<=maxSight &&
+  if (o.scan>g.time && (!previous || (living(previous) && (!d.torpedoes||torpedoLine(g,e,previous)) && detected(g,e.owner,previous) && distance2(e,previous)<=maxSight &&
       (distance2(e,previous)<=sq(rangeTo(g,e,previous)) || canFollow(previous))))) return previous
   o.scan=g.time+.15
   let best=Infinity, chosen
@@ -1619,7 +1732,10 @@ function acquire(g,e,o,moving=false) {
     // from an exposed tank. An explicit attack order still overrides this.
     const specialist=d.vsTank||e.type==='sharpshooter'
     const ideal=d.vsTank?isTank(a.type):e.type==='sharpshooter'&&target.infantry
-    const bonus=priority?.get(a.id)??0
+    // Interceptors favour visible armour in the announced landing area,
+    // but cannot chase an aircraft marker or fire through fog.
+    const covering=o.cover?.until>g.time&&inRange&&distance2(a,o.cover)<=sq(3)
+    const bonus=(priority?.get(a.id)??0)+(covering?(isTank(a.type)?100:40):0)
     if (d.suicide && bonus<0) continue
     const score=rank+dist*.15-bonus-(o.focus===a.id ? 5 : 0)-(ideal?135:preferred?35:0)-(returnFire?(specialist?24:120):0)
     if (score<best) { chosen=a; best=score }
@@ -1657,7 +1773,7 @@ function damage(g,owner,target,amount,source) {
   if (target.hp) {
     // Remember who fired, even on a direct move order. The driver's route and
     // a manual focus-fire order remain intact. Invalid targets never lock aim.
-    if (!friendly && source && living(source) && acceptsTarget(target,source)) {
+    if (!friendly && source && living(source) && acceptsTarget(target,source,g)) {
       const o=runtime.get(g).orders.get(target.id)
       o.aggressor=source.id
       o.revengeUntil=g.time+4
@@ -1670,6 +1786,12 @@ function damage(g,owner,target,amount,source) {
   }
   if (!friendly) g.players[owner].stats.destroyed++
   g.players[target.owner].stats.lost++
+  if(target.type==='harvester'||['hq','refinery','factory','barracks','shipyard','airfield','superweapon'].includes(target.type)){
+    const kind=target.type==='harvester'?'mining':target.type==='hq'?'base':'production'
+    const name=defFor(g,target.owner,target.type).name
+    recordTurn(g,target.owner,kind,name+'被摧毁',target)
+    if(!friendly&&visible(g,owner,target.x,target.y))recordTurn(g,owner,'breach','摧毁敌军'+name,target)
+  }
   emit(g,'explosion',target,undefined,s.cause)
   s.deaths=true
   if (!friendly && source && !building(source) && target.type!=='wall') s.kills.push(source)
@@ -1698,7 +1820,7 @@ function rallyDefenders(g,s) {
       const active=o.aid && living(o.aid.site) && living(o.aid.gun) && o.aid.until>g.time
       let best=Infinity
       for (const call of calls) {
-        if (active && o.aid.gun!==call.gun || !acceptsTarget(unit,call.gun)) continue
+        if (active && o.aid.gun!==call.gun || !acceptsTarget(unit,call.gun,g)) continue
         const dist=distance2(unit,call)
         if (dist<best) { o.aid=call; best=dist }
       }
@@ -2028,6 +2150,8 @@ function act(g,e,dt) {
       assign(s,e,building(e) ? 'guard' : 'attackMove',e.goal)
       return
     }
+    // A beaching transport can invalidate an otherwise valid focus order.
+    if (d.torpedoes && !acceptsTarget(e,target,g)) return assign(s,e,'guard')
     e.goal={x:target.x,y:target.y}
     return attack(g,e,o,target,dt)
   }
@@ -2041,9 +2165,13 @@ function act(g,e,dt) {
   // can return fire after taking a hit, and every arrival enables auto-fire.
   const transit=e.order==='move'||e.order==='attackMove'||e.order==='patrol'
   const mobileGun=d.mobileGun || d.utility || e.type==='tank'
-  if (!transit || !mobileGun && e.order!=='move') {
-    const target=acquire(g,e,o)
-    if (target) return attack(g,e,o,target,dt)
+  // A tank on assault keeps its waypoint, but stops for contacts already in
+  // effective range. Never let a retreating scout pull it off the route.
+  const engage=e.order==='attackMove' && isTank(e.type)
+  if (!transit || engage || !mobileGun && e.order!=='move') {
+    const target=acquire(g,e,o,engage)
+    // Logistics are targets of opportunity, not a reason to halt an assault.
+    if (target&&(!engage||!DEFS[target.type].utility)) return attack(g,e,o,target,dt)
   }
   if (building(e)) return
   if (transit) {
@@ -2052,11 +2180,16 @@ function act(g,e,dt) {
       const target=acquire(g,e,o,true)
       if (target) attack(g,e,o,target,dt)
     }
+    // The last reachable cell of a partial path is not a waypoint.
+    if(arrived && tile(g,e.x,e.y)!==tile(g,e.goal.x,e.goal.y)){
+      e.routeBlocked=true
+      e.moving=false
+      return
+    }
+    if(e.routeBlocked)delete e.routeBlocked
     if (!arrived) return
     if(e.route?.length){
-      const [next,...rest]=e.route
-      assign(s,e,'move',next)
-      if(rest.length)e.route=rest
+      advancePoint(s,e)
     }else if (e.order==='patrol') {
       const old=e.goal
       e.goal=o.home
@@ -2210,11 +2343,11 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
   // Reserve credits once, including when the vehicle line is already busy.
   const airMission=count('airfield')&&count('lab')&&!count('fighter')&&
     (g.fleetStart||stalled&&seaThreat)&&g.time>=(s.nextFlight||0)
-  const battery=stalled&&count('radar')&&count('factory')&&count('arty')<2&&count('tank')>=1
+  const battery=stalled&&count('radar')&&count('factory')&&count('arty')<(s.encircle?4:2)&&count('tank')>=1
   const lineBreaker=g.factions[s.owner]==='allies'&&count('lab')&&count('factory')&&
     count('assault')<2&&count('tank')>0&&g.time>=policy.first&&
     (!count('shipyard')||count('carrier')||g.fleetStart||stalled)
-  const priority=airMission?'fighter':lineBreaker?'assault':battery?'arty':null
+  const priority=airMission?'fighter':s.encircle&&battery?'arty':lineBreaker?'assault':battery?'arty':null
   if(priority&&count('harvester')>=count('refinery')&&!p.vehicleQueue.length){
     const cost=defFor(g,s.owner,priority).cost
     if(p.money>=reserve+cost){
@@ -2222,9 +2355,13 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
     }else reserve+=cost
   }
   const fleetSize=g.entities.filter(e=>e.owner===s.owner && DEFS[e.type].naval).length
-  const fleetLimit=stalled?(seaThreat?3:1):4+policy.squad
+  const openSea=g.fleetStart&&s.ai!=='easy'
+  const fleetLimit=openSea?5:stalled?(seaThreat?3:1):4+policy.squad
   if (!p.navyQueue.length && count('shipyard') && fleetSize<fleetLimit) {
     const orders=[
+      // Replace the air wing while it still has cover. Waiting for every
+      // lost small boat first can starve the deck budget indefinitely.
+      ...(openSea ? ['destroyer','carrier','submarine','transport','cruiser'] : []),
       ...(seaThreat ? ['destroyer','submarine'] : []),
       'transport','destroyer','submarine','carrier','cutter','cruiser'
     ]
@@ -2364,6 +2501,38 @@ function aiControl(g,s,policy,troops,reserve) {
   const ids=squad.filter(e=>e.order==='guard').map(e=>e.id)
   if (ids.length) command(g,s.owner,{kind:'attackMove',ids,x:b.x,y:b.y})
   s.nextRecon=g.time+policy.reinforce*(contested ? .43 : 1)
+}
+
+// A public parachute warning is a chance to cut off the reinforcements.
+// Send a small reserve to the approach, leaving a defender in the ring.
+// Selection uses only our own units and the same warning seen by a human.
+function aiInterceptDrop(g,s,troops) {
+  if(!g.control||s.ai==='easy')return
+  const b=g.beacon
+  for(const strike of g.strikes){
+    if(!airlift(strike.kind)||allied(strike.owner,s.owner,g)||distance2(strike,b)>sq(12))continue
+    if(s.lastDropWarning>=strike.id)continue
+    s.lastDropWarning=strike.id
+    const guard=troops.find(e=>distance2(e,b)<=sq(BEACON_RADIUS)&&!DEFS[e.type].flying)
+    const score=e=>Math.sqrt(distance2(e,strike))/defFor(g,s.owner,e.type).speed
+    const reserve=troops.filter(e=>e!==guard&&e.order!=='attack'&&e.order!=='move'&&
+      !DEFS[e.type].airOnly&&!DEFS[e.type].flying&&score(e)<=10)
+      .sort((a,c)=>score(a)-score(c)).slice(0,s.ai==='hard'?3:2)
+    // Approach from the inside, so bait drops cannot lure the whole line
+    // away from the objective. Assault stops at first contact.
+    const x=strike.x*.6+b.x*.4,y=strike.y*.6+b.y*.4
+    if(reserve.length&&command(g,s.owner,{kind:'attackMove',ids:reserve.map(e=>e.id),x,y})===true){
+      const orders=runtime.get(g).orders
+      for(const e of reserve)orders.get(e.id).cover={x:strike.x,y:strike.y,until:strike.time+8}
+      s.interceptions=(s.interceptions||0)+1
+    }
+    if(g.players[s.owner].charge>=80&&(!reserve.length||s.ai==='hard')&&
+      command(g,s.owner,{kind:'barrage',x:strike.x,y:strike.y})===true){
+      s.interdictFire=(s.interdictFire||0)+1
+      s.nextSupport=g.time+18
+    }
+    if(b.owner!==s.team)s.nextRecon=Math.min(s.nextRecon??Infinity,g.time+2)
+  }
 }
 
 // Send a small reconnaissance party well before committing the main force.
@@ -2522,10 +2691,10 @@ function avoidBarrage(g,s,troops,own) {
 // Water approaches are fixed map features. Human buildings and troops are
 // never inspected to pick a beach. The amphibious leg can cross land as
 // well, so steer through a point just offshore before giving the unload order.
-function aiLanding(g,s,ship,own,known) {
+function aiLanding(g,s,ship,own,known,spotted) {
   const grid=runtime.get(g)
   const home=atBase(g,s.owner,18.5,51.5)
-  const beach=g.size>SIZE ? atBase(g,s.enemy,26.5,48.5) : atBase(g,s.enemy,20.5,g.seed===1 ? 46.5 : 50.5)
+  let beach=s.beach??(g.size>SIZE ? atBase(g,s.enemy,26.5,48.5) : atBase(g,s.enemy,20.5,g.seed===1 ? 46.5 : 50.5))
   const passengers=own.filter(e=>e.landedAt>=s.lastBeachTime)
   if (passengers.length) {
     const goal=known.slice().sort((a,b)=>distance2(a,beach)-distance2(b,beach))[0] || g.beacon
@@ -2539,10 +2708,20 @@ function aiLanding(g,s,ship,own,known) {
     if (s.crossing!==ship.id) {
       // Time the first landing with the opening land offensive. Hold on the
       // friendly bank rather than waiting under hostile fire at the beach.
+      if(g.fleetStart&&s.ai!=='easy'){
+        // An exposed landing several cells inland is often fatal. Pick a
+        // secondary beach from the chart, using only observed firing arcs.
+        const options=[[27,48],[35,51],[24,41],[39,56]].map(([x,y])=>
+          nearby(grid,atBase(g,s.enemy,x,y),1,grid.terrain)[0]).filter(Boolean)
+        const guns=[...spotted.filter(e=>!building(e)),...known].filter(e=>DEFS[e.type]?.range&&!DEFS[e.type].airOnly)
+        const risk=p=>guns.reduce((sum,e)=>sum+Number(distance2(p,e)<sq(defFor(g,e.owner,e.type).range+4)),0)
+        beach=options.sort((a,b)=>risk(a)-risk(b)||distance2(ship,a)-distance2(ship,b))[0]??beach
+      }
       const voyage=Math.sqrt(distance2(ship,beach))/defFor(g,ship.owner,ship.type).speed
       if (g.time+voyage<first-1) return
       const approach=nearby(grid,{x:beach.x,y:beach.y+(beach.y>g.size/2 ? -3 : 3)},1,grid.naval)[0]
       s.crossing=ship.id
+      s.beach=beach
       if (approach) {
         command(g,s.owner,{kind:'move',ids,...approach})
         return
@@ -2556,7 +2735,7 @@ function aiLanding(g,s,ship,own,known) {
     }
     return
   }
-  s.crossing=null
+  s.crossing=s.beach=null
   if (distance2(ship,home)>sq(14)) {
     command(g,s.owner,{kind:'move',ids,...home})
     return
@@ -2584,15 +2763,42 @@ function aiSorties(g,s,fleet,spotted,known,policy) {
   // In fleet openings a carrier should not arrive before a novice can build.
   const targets=spotted.filter(e=>DEFS[e.type].naval || e.type==='shipyard')
   const priority=e=>e.type==='carrier' ? 3 : e.type==='transport' ? 2 : e.type==='shipyard' ? 0 : 1
+  const carrier=g.fleetStart&&s.ai!=='easy'&&fleet.find(e=>e.type==='carrier')
+  const screen=carrier&&fleet.find(e=>e.type==='destroyer')
+  // Keep one missile ship between the deck and the nearest observed
+  // threat. The other boats remain free to raid and escort a landing.
+  const contact=carrier&&targets.filter(e=>e.type!=='shipyard'&&e.type!=='transport')
+    .sort((a,b)=>distance2(a,carrier)-distance2(b,carrier))[0]
   for (const ship of fleet) {
-    if (ship.type==='transport' || !['guard','move'].includes(ship.order)) continue
+    if (ship.type==='transport' || !['guard','move','stop'].includes(ship.order)) continue
     const order=grid.orders.get(ship.id)
     if (order.nextSortie>g.time) continue
     const def=defFor(g,s.owner,ship.type)
-    const enemy=targets.filter(e=>acceptsTarget(ship,e) &&
-      (!def.torpedoes || e.type==='shipyard' || !grid.water[tile(g,e.x,e.y)])).sort((a,b)=>
+    const enemy=targets.filter(e=>acceptsTarget(ship,e,g)&&(!def.torpedoes||torpedoLine(g,ship,e))).sort((a,b)=>
       priority(b)-priority(a) || distance2(ship,a)-distance2(ship,b))[0]
     if (g.time<policy.sortie && (!enemy || distance2(enemy,s.home)>sq(22))) continue
+    if(ship===screen&&g.time>=policy.sortie){
+      const p=contact||carrier.goal||objectives[0]||g.beacon
+      const f=Math.min(1,8/Math.max(.1,Math.sqrt(distance2(carrier,p))))
+      const goal=nearby(grid,{x:carrier.x+(p.x-carrier.x)*f,y:carrier.y+(p.y-carrier.y)*f},1,grid.naval)[0]
+      if(goal&&distance2(goal,ship)>4&&(!ship.goal||distance2(goal,ship.goal)>4)){
+        command(g,s.owner,{kind:'move',ids:[ship.id],...goal})
+      }else if(ship.order==='guard')command(g,s.owner,{kind:'stop',ids:[ship.id]})
+      continue
+    }
+    if(ship===carrier&&contact&&distance2(ship,contact)<=sq(def.range)){
+      const dist=Math.max(.1,Math.sqrt(distance2(ship,contact)))
+      if(dist<def.range-(def.wing===3?2.5:4)){
+        const f=(def.range-1)/dist
+        const goal=nearby(grid,{x:contact.x+(ship.x-contact.x)*f,y:contact.y+(ship.y-contact.y)*f},1,grid.naval)[0]
+        if(goal&&distance2(goal,ship)>2){
+          command(g,s.owner,{kind:'move',ids:[ship.id],...goal})
+          continue
+        }
+      }
+      if(ship.order!=='stop')command(g,s.owner,{kind:'stop',ids:[ship.id]})
+      continue
+    }
     if (enemy && def.torpedoes) {
       command(g,s.owner,{kind:'attack',ids:[ship.id],target:enemy.id})
       continue
@@ -2605,18 +2811,18 @@ function aiSorties(g,s,fleet,spotted,known,policy) {
     // Submarines ambush the opponent's harbour approaches when no visible
     // vessel can be engaged. Carriers stay offshore at aircraft range.
     const harbour=atBase(g,s.enemy,16.5,46.5)
-    const contact=enemy || (def.torpedoes ? harbour : objectives[ship.id%Math.max(1,objectives.length)]) || g.beacon
-    let destination=contact
+    const objective=enemy || (def.torpedoes ? harbour : objectives[ship.id%Math.max(1,objectives.length)]) || g.beacon
+    let destination=objective
     if (def.wing) {
-      const dist=Math.sqrt(distance2(ship,contact))
+      const dist=Math.sqrt(distance2(ship,objective))
       if (dist<=def.range*.9) continue
       const f=def.range*.8/dist
-      destination={x:contact.x+(ship.x-contact.x)*f,y:contact.y+(ship.y-contact.y)*f}
+      destination={x:objective.x+(ship.x-objective.x)*f,y:objective.y+(ship.y-objective.y)*f}
     }
     const goal=nearby(grid,destination,1,grid.naval)[0]
     if (!goal || distance2(ship,goal)<4) {order.nextSortie=g.time+5;continue}
     command(g,s.owner,{kind:'move',ids:[ship.id],...goal})
-    grid.orders.get(ship.id).nextSortie=g.time+8
+    grid.orders.get(ship.id).nextSortie=g.time+(ship===carrier?2:8)
   }
 }
 
@@ -2624,7 +2830,7 @@ function aiSorties(g,s,fleet,spotted,known,policy) {
 // from shared vision and previously confirmed buildings, never hidden units.
 function aiPursuit(g,s,spotted,troops,policy){
   if(g.time<policy.first||g.time<(s.nextPursuit||0)||g.control)return
-  s.nextPursuit=g.time+4
+  s.nextPursuit=g.time+(s.encircle?2:4)
   const air=troops.filter(e=>e.type==='fighter')
   if(air.length){
     const defense=spotted.filter(e=>DEFS[e.type].antiAir&&!e.offline&&!(e.disabledUntil>g.time))
@@ -2648,7 +2854,9 @@ function aiPursuit(g,s,spotted,troops,policy){
   if(!assault)return
   const objectives=spotted.filter(t=>building(t)&&!DEFENSE.includes(t.type))
   if(!objectives.length)return
-  const priority=t=>(t.disabledUntil>g.time?7:0)+({power:4,refinery:5,hq:6,factory:3}[t.type]||1)
+  const priority=t=>(t.disabledUntil>g.time?7:0)+(s.encircle ?
+    (1-t.hp/maxHp(g,t))*8+({power:6,refinery:7,factory:5,barracks:4}[t.type]||1) :
+    ({power:4,refinery:5,hq:6,factory:3}[t.type]||1))
   objectives.sort((a,b)=>priority(b)-priority(a))
   // Siege weapons hit the economy while the rest of the line screens them.
   for(const gun of troops){
@@ -2721,7 +2929,7 @@ function aiStrategic(g,s,fleet,spotted,own,policy) {
       if(group.length)command(g,s.owner,{kind:'attackMove',ids:group.map(e=>e.id),x:chosen.x,y:chosen.y})
     }
   }
-  aiLanding(g,s,fleet.find(e=>e.type==='transport'),own,known)
+  aiLanding(g,s,fleet.find(e=>e.type==='transport'),own,known,spotted)
   aiSorties(g,s,fleet,spotted,known,policy)
   const mcv=own.find(e=>e.type==='mcv')
   if (mcv && mcv.order==='guard') {
@@ -2829,6 +3037,10 @@ function aiThink(g,s) {
   // loss of an enemy production site calls off the expensive siege plan.
   s.breach=!g.control&&g.time>policy.first+policy.wave&&
     g.time-(s.breakthrough??policy.first)>(s.siege?policy.wave:policy.wave*2)
+  // Only prolonged skirmishes justify committing extra guns and risking a
+  // wider flanking manoeuvre. Stop as soon as a site is confirmed lost.
+  s.encircle=s.breach&&!g.mission&&s.ai!=='easy'&&
+    g.time-(s.breakthrough??policy.first)>policy.wave*(g.fleetStart?5:3)
   const recovering=aiRecovery(g,s,count,sites)
   const reserve=!recovering || g.players[s.owner].buildQueue.length ? aiBuild(g,s,policy,count,threat) : 0
   if (!recovering) aiTrain(g,s,policy,count,reserve,spotted.some(e=>DEFS[e.type].flying),
@@ -2839,7 +3051,7 @@ function aiThink(g,s) {
       command(g,s.owner,{kind:'repair',ids:[e.id]})
   }
   if (threat && (s.nextDefense||0)<=g.time) {
-    const local=troops.filter(e=>distance2(e,threat)<sq(20) && acceptsTarget(e,threat))
+    const local=troops.filter(e=>distance2(e,threat)<sq(20) && acceptsTarget(e,threat,g))
     // Leave specialists free to fire at their best target. A forced
     // focus order would send a demolition truck into its own garrison.
     const ids=local.filter(e=>e.type!==s.nation.special).map(e=>e.id)
@@ -2850,6 +3062,7 @@ function aiThink(g,s) {
     s.nextDefense=g.time+3
   }
   if (!threat) aiRecon(g,s,policy,troops)
+  if (!threat) aiInterceptDrop(g,s,troops)
   aiSupport(g,s,policy,spotted,troops,threat)
   avoidBarrage(g,s,[...troops,...fleet.filter(e=>e.type!=='transport')],own)
   if (!s.contacts) {
@@ -2869,7 +3082,7 @@ function aiThink(g,s) {
     }
   }
   aiStrategic(g,s,fleet,spotted,own,policy)
-  if(!threat)aiPursuit(g,s,spotted,troops,policy)
+  if(!threat||s.encircle)aiPursuit(g,s,spotted,troops,policy)
   // Do not leave every reserve parked beside the headquarters under nuclear
   // threat. Two forward pickets cover opposite approaches and preserve sight.
   if(!threat&&!g.control&&g.superWeapons&&g.factions[s.enemy]==='soviet'&&
@@ -2920,7 +3133,19 @@ function aiThink(g,s) {
     const raid=miners||atBase(g,s.enemy,8.5,53.5)
     const flank=wave.filter(e=>['tank','scout','heli','commando','fighter'].includes(e.type)).slice(0,Math.ceil(ids.length*.3))
     const main=wave.filter(e=>!flank.includes(e))
-    if(flank.length)command(g,s.owner,{kind:'move',ids:flank.map(e=>e.id),x:raid.x,y:raid.y})
+    if(flank.length){
+      const ids=flank.map(e=>e.id)
+      let append=false
+      if(s.encircle){
+        // Alternate sides outside the defended approaches. These are
+        // ordinary waypoints and the raid can still be intercepted.
+        const side=(s.flanks||0)%2
+        const post=atBase(g,s.enemy,side?34.5:6.5,side?63.5:36.5)
+        append=command(g,s.owner,{kind:'move',ids,...post})===true
+        if(append)s.flanks=(s.flanks||0)+1
+      }
+      command(g,s.owner,{kind:'move',ids,append,x:raid.x,y:raid.y})
+    }
     command(g,s.owner,{kind:'attackMove',ids:main.map(e=>e.id),x:goal.x,y:goal.y})
     s.lastWave=ids
     s.nextWave=g.time+policy.wave

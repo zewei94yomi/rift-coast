@@ -201,7 +201,7 @@
  #match #storyHud{left:calc(var(--left) + 48px)}
  #match #dock{--notch:max(0px,calc(var(--right) - 4px))}
  #match #dock :is(#tabs,#workshop){margin-right:var(--notch)}
- #match #dock #chartToggle{margin-right:var(--notch)}
+ #match #dock #radar{margin-right:var(--notch)}
  #match #dock #production{min-width:0}
 }
 #match #catalog [data-limit=tech] .lock{color:#a6d6e8;background:#0c2631ed}
@@ -255,7 +255,56 @@
  #match #field:has(#orders [data-act=demolish]) #radio:not([hidden])~#toast{
    max-width:calc(60% - var(--pad) - 76px)
  }
- #match #field:has(#detachments:not([hidden])) #radio{visibility:hidden}
 }
 #match #queues .line.halted [data-act=queue]{border:1px solid #d9985b}
 #match #queues .line.halted span{color:#ffb66d}
+
+/* Keep the map expansion key off playable land on the shortest radars. */
+@media(max-height:360px){
+ #match #dock #mini{width:calc(100% - 34px)}
+}
+
+/* Vehicle locators can collapse independently of numbered squads. A saved
+   slot from a larger viewport stays callable after a device rotation. */
+#match #groups [data-act=group].active{display:flex}
+#match #groups #locators{
+ position:absolute;left:calc(100% + 2px);top:calc(var(--cap) * 1.08 + 14px);
+ display:flex;gap:2px;padding:2px;background:var(--deck);border:1px solid var(--rim)
+}
+#match #groups #locators:not(:has(:is(#findFerry,#findMCV):not([hidden]))),
+#match #groups #locators.closed :is(#findFerry,#findMCV){display:none}
+#match #groups #locators button{min-width:38px;height:clamp(34px,var(--cap),48px);padding:1px 3px}
+#match #groups #locators [data-act=locators]{min-width:28px;font:bold 22px system-ui;line-height:1}
+#match #groups #locators #findFerry svg{width:16px;height:16px}
+/* Leave the upper bank of the battlefield clear on tall displays. */
+@media (min-height:640px){
+ #match #groups #locators{left:-1px;top:calc(100% + 4px)}
+}
+#match #field #orders:has([data-act=skipPoint]) .summary{display:flex;min-width:max-content}
+#match #field #orders:has([data-act=skipPoint]) .summary small{color:#f7c374}
+
+/* Branch picker, in-world voice subtitles and production receipts must
+   remain readable together. Keep two distinct lanes above the picker. */
+#match #field:has(#detachments:not([hidden])){
+ --notice-line:calc(max(var(--pad),var(--bottom)) + var(--cap)*1.08 + 76px);
+ --notice-start:calc(var(--pad) + var(--left));
+ --notice-end:calc(var(--pad) + var(--command-edge,0px))
+}
+@media(max-height:510px),(max-width:840px){
+ #match #field:has(#detachments:not([hidden])){
+   --notice-line:calc(max(var(--pad),var(--bottom)) + 101px);
+   --notice-start:calc(var(--pad) + var(--left) + 46px)
+ }
+}
+#match #field:has(#detachments:not([hidden])) #radio{
+ bottom:var(--notice-line);left:var(--notice-start);max-width:calc(44% - var(--notice-start) - 2px)
+}
+#match #field:has(#detachments:not([hidden])) #toast{
+ bottom:var(--notice-line);left:auto;right:var(--notice-end);transform:none;
+ max-width:calc(56% - var(--notice-end) - 4px)
+}
+@media(max-height:380px){
+ #match #field:has(#detachments:not([hidden])) #radio{padding:3px 5px;min-height:28px}
+ #match #field:has(#detachments:not([hidden])) #radio :is(.portrait,strong,.wave){display:none}
+ #match #field:has(#detachments:not([hidden])) #toast{padding:4px 6px;font-size:11px}
+}

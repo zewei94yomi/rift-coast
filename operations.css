@@ -145,7 +145,6 @@ html:fullscreen,html:-webkit-full-screen{margin:0;width:100%;height:100%;backgro
 #findMCV span{font:700 10px system-ui}
 #findMCV svg{width:1.05em;height:1.05em}
 @media(max-height:370px){
-  #match #groups:has(#findMCV:not([hidden])) button[data-act=group]:nth-child(n+3){display:none}
   #match #groups #findMCV{height:32px}
 }
 
@@ -192,8 +191,6 @@ html:fullscreen,html:-webkit-full-screen{margin:0;width:100%;height:100%;backgro
   #dialog[data-screen=solo] .brief .map{height:clamp(72px,23vh,125px)}
   #dialog .seg [data-act=seed]:nth-child(n+5)::after{font-size:9px}
   #dialog .map-choices .seg button[data-act=seed],#dialog .room-config .seg button[data-act=seed]{padding:3px 0;min-height:28px}
-  #match #groups:has(#findFerry:not([hidden])) [data-act=group]:nth-child(n+4){display:none}
-  #match #groups:has(#findFerry:not([hidden])):has(#findMCV:not([hidden])) [data-act=group]:nth-child(n+3){display:none}
   #match #groups #findFerry{font-size:10px;gap:0;padding:1px}
   #match #catalog button[data-value=transport] .item-name,#match #catalog button[data-value=carrier] .item-name{letter-spacing:-.065em;font-size:clamp(9px,4.5cqw,11px)}
   #match #radar #chartToggle{width:30px;height:26px;padding:3px}
@@ -205,8 +202,6 @@ html:fullscreen,html:-webkit-full-screen{margin:0;width:100%;height:100%;backgro
   #match #orders:has([data-act=load]) button{min-width:34px;padding:2px}
 }
 @media(max-height:355px){
-  #match #groups:has(#findFerry:not([hidden])) [data-act=group]:nth-child(n+3){display:none}
-  #match #groups:has(#findFerry:not([hidden])):has(#findMCV:not([hidden])) [data-act=group]:nth-child(n+2){display:none}
   #dialog .map-choices .seg button[data-act=seed],#dialog .room-config .seg button[data-act=seed]{min-height:25px}
 }
 

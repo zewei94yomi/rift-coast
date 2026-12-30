@@ -25,7 +25,6 @@ body::before{content:"";position:fixed;background:#0c171b;inset:0 0 auto;height:
 #match #queues .line .manage{flex:none;width:clamp(28px,4.3vh,42px);color:var(--accent)}
 #match #queues .line .manage svg{width:17px;height:17px}
 #match #queues .line:has(.manage:not([hidden])) button:first-child{padding:0 2px;justify-content:center}
-#match #queues .line:has(.manage:not([hidden])) :is(b,em){display:none}
 #match #queues .line button:last-child{color:#e1b8a5}
 #queueList{position:absolute;z-index:4;right:8px;bottom:calc(var(--bottom) + 6px);width:min(310px,91%);max-height:82%;background:#0c1418f7;box-shadow:0 6px 20px #000a;border:1px solid #667478;border-top:2px solid var(--accent);font-size:14px;display:flex;flex-direction:column}
 #queueList header,#queueList section>div{display:flex;align-items:center;gap:8px;padding:4px 7px 4px 10px;min-height:40px;border-bottom:1px solid #a5c6c526}
@@ -112,3 +111,23 @@ body::before{content:"";position:fixed;background:#0c171b;inset:0 0 auto;height:
 #match #support button.boosted small{color:#8affdf}
 #match #support button.boosted .charge{--bar:#66eac6}
 #match #support [data-act=support] small{font-variant-numeric:tabular-nums;min-width:2.5em;text-align:center;white-space:nowrap}
+
+/* A deployment always identifies the completed building. Total queue
+   length belongs to the adjacent list key, never over the cancel area. */
+#match #queues .line.ready [data-act=queue] em{display:none}
+#match #queues .line.ready [data-act=queue] b{display:block;flex:none;letter-spacing:0}
+#match #queues .line.ready [data-act=queue]{justify-content:center;gap:4px}
+#match #queues .line.ready .manage{position:relative;padding:0}
+#match #queues .line.ready .manage svg{transform:translate(-2px,-2px);opacity:.66}
+#match #queues .line.ready .manage:after{
+ content:attr(data-count);position:absolute;right:1px;bottom:1px;
+ font:bold 10px/1.15 var(--mono);padding:0 2px;background:#12272d;color:#e4f5f7
+}
+@container(max-width:320px){
+ #match #catalog button.ready .count{padding:0 2px;white-space:nowrap;font-size:0}
+ #match #catalog button.ready .count:before{content:'✓' attr(data-count);font:700 10px/1.5 var(--mono)}
+}
+@media(max-height:510px){
+ #match #queues .line.ready [data-act=queue]{padding:0;gap:0;line-height:1}
+ #match #queues .line.ready [data-act=queue] span{font-size:10px;line-height:1.1}
+}

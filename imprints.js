@@ -29,6 +29,8 @@ function treadSheet(){
 }
 export class Imprints{
   constructor(mobile){
+    this.mobile=mobile
+    this.treads=new Set()
     this.limit=mobile?2600:4800
     this.prints=[]
     this.pits=[]
@@ -95,8 +97,18 @@ export class Imprints{
     c.save()
     const fast=low||weather.lean||weather.zoom<.63||this.prints.length>1900
     if(this.prints.length&&!tread)tread=treadSheet()
-    for(const p of this.prints){
+    // Convoys often retrace the same road. Keep the freshest footprint at
+    // each location when rendering in the reduced mobile effects budget.
+    const compact=this.mobile&&fast&&this.prints.length>140
+    if(compact)this.treads.clear()
+    for(let i=this.prints.length-1;i>=0;i--){
+      const p=this.prints[i]
       if((fast&&p.odd)||!show(p,28))continue
+      if(compact){
+        const key=Math.round(p.x/12)+4096*Math.round(p.y/6)
+        if(this.treads.has(key))continue
+        this.treads.add(key)
+      }
       const age=t-p.time
       if(age<0||age>=82)continue
       c.globalAlpha=(p.road?.48:.77)*(1-age/82)*(.96+.04*weather.wet)
