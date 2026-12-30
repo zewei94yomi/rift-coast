@@ -601,9 +601,10 @@ export class World {
     }
     return null
   }
-  pick(p,touch){
+  pick(p,touch,buildingsOnly=false){
     let result=null,barrel=null,best=1
     for(const e of this.drawn){
+      if(buildingsOnly&&!building(e))continue
       const s=this.to(e),d=DEFS[e.type],b=building(e),z=this.zoom
       const dy=(p.y-s.y)/z,dx=(p.x-s.x)/z
       if(b){
@@ -1159,7 +1160,7 @@ export class World {
       }
       if(force>.02)c.translate(Math.sin(phase*.67)*force/z,-Math.cos(phase)*force/z)
     }
-    const sky=skyAt(g.seed,t,settings.weather,b.reduced,z)
+    const sky=skyAt(g.seed,t,settings.weather,b.reduced,z,!!g.mission)
     this.sky=sky
     this.terrain.draw(c,v,t,this.fog.ores??g.ores,this.alive,low,sky)
     this.imprints.draw(c,t,this.terrain,show,sky,low)

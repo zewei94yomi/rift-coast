@@ -1,4 +1,15 @@
 import {Grid} from './exploration.js'
+import {RULES_VERSION} from './version.js'
+
+// Static files can be updated while the host still runs its old simulation.
+// A pre-relay server always creates a station and sends no exploration deltas.
+function requireVersion(response) {
+  const version=response.headers.get('X-Rift-Version');
+  if (version===RULES_VERSION) return;
+  response.body?.cancel().catch(()=>{});
+  const host=version?' V'+version:'版本未知';
+  throw Object.assign(new Error('联机服务'+host+'，页面 V'+RULES_VERSION+'。请核对房主地址和端口，或请房主重新启动对应版本，所有玩家再刷新页面。'), {status:426});
+}
 
 // Orders travel over short requests, snapshots over a separate same-origin JSON stream.
 // Only the tab that owns this seat keeps the session token. Share links carry just a code.
@@ -27,6 +38,15 @@ export class LanClient {
     this.info = null;
     this.queue = [];
     this.settings = Promise.resolve();
+    this.edits = new Set();
+  }
+
+  async checkVersion() {
+    const response = await fetch(this.base+'/game.webmanifest', {
+      method:'HEAD', cache:'no-store', signal:AbortSignal.timeout?.(5000),
+    });
+    if (!response.ok) throw new Error('无法连接局域网服务器');
+    requireVersion(response);
   }
 
   async request(path, payload, signal) {
@@ -38,9 +58,11 @@ export class LanClient {
     }
     try {
       const response = await fetch(this.base + '/api/' + path, {
-        method:'POST', headers:{'Content-Type':'application/json'},
+        method:'POST', headers:{'Content-Type':'application/json','X-Rift-Version':RULES_VERSION},
         body:JSON.stringify(payload), cache:'no-store', signal,
       });
+      // Includes restored tabs and reconnects that skip the LAN setup screen.
+      if (['create','join','live','configure','start'].includes(path)) requireVersion(response);
       if (path === 'live' && response.ok) return response.body.getReader();
       const data = await response.json();
       if (!response.ok) throw Object.assign(new Error(data.error), {status:response.status});
@@ -71,8 +93,8 @@ export class LanClient {
       await this.open('live', session);
       return true;
     } catch (error) {
-      if (error.status === 401 || error.status === 404) save(this.storage, null);
-      else this.onError(error.message);
+      if (error.status === 401 || error.status === 404 || error.status === 426) save(this.storage, null);
+      if (error.status !== 401 && error.status !== 404) this.onError(error.message);
       return false;
     }
   }
@@ -170,7 +192,7 @@ export class LanClient {
           this.session = null;
           return reject(error);
         }
-        if (error.status === 401 || error.status === 404) {
+        if (error.status === 401 || error.status === 404 || error.status === 426) {
           this.clear();
           this.onRoom(null);
           this.onError(error.message);
@@ -201,15 +223,33 @@ export class LanClient {
       if (session === this.session) this.updateRoom(room);
       return this.info;
     });
-    this.settings = change.catch(() => {});
+    // Keep the delivery queue recoverable but make a concurrent Start
+    // observe every edit, including failure of an earlier queued change.
+    const edit = {settings, change};
+    this.edits.add(edit);
+    const clear = () => this.edits.delete(edit);
+    this.settings = change.then(clear,clear);
     return change;
   }
 
-  async start(seed) {
+  async start(seed, relay) {
     const session = this.session;
-    await this.settings;
+    const edits = [...this.edits];
+    for(const edit of edits){
+      try { await edit.change; }
+      catch(error) {
+        if(error.status===426)throw error;
+        const label=edit.settings.relay!==undefined?'中继站':'房间';
+        throw new Error(label+'设置未同步，请核对后再开局。'+error.message);
+      }
+    }
     if (!session || session !== this.session) throw new Error('请先加入房间');
-    const room = await this.request('start', {...session, seed});
+    if(this.edits.size)throw new Error('正在同步房间设置，请稍后再开局');
+    const {startFunds,startForces,superWeapons,fleetStart}=this.info;
+    relay??=this.info.relay;
+    if (typeof relay!=='boolean' || relay!==this.info.relay)
+      throw new Error('中继站设置尚未同步，请核对开关后再开局');
+    const room = await this.request('start', {...session, seed, relay, startFunds, startForces, superWeapons, fleetStart});
     // The new-round notification may precede or follow this HTTP response.
     if (session === this.session && room.round > this.info.round) {
       this.updateRoom(room);
@@ -274,6 +314,7 @@ export class LanClient {
 
   clear() {
     this.session = this.info = null;
+    this.edits.clear();
     for(const pending of this.queue.splice(0))pending.finish(false);
     this.stream?.abort();
     save(this.storage, null);

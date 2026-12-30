@@ -6,7 +6,6 @@ import {createMission} from './missions.js'
 import {stopStory} from './audio.js'
 import {COUNTRIES,countryOf} from './countries.js'
 import {rosterFor,nationBar,botSummary,botMenu,countryPicker} from './deployment.js'
-import { RULES_VERSION } from './version.js'
 import {isFull, toggleScreen, isAppleDesktop, isAppleMobile} from './fullscreen.js'
 import {icon} from './icons.js'
 import {warmRole,sound,musicOn,radio,settings,updateAudio,edgeSpeedRange} from './audio.js'
@@ -187,10 +186,10 @@ function solo(){
     <p id="difficulty">${custom?'已单独设置电脑难度，选上方难度可统一调整。':levels[ai][1]}</p><h3>作战模式</h3>${seg('rules',{classic:'基地歼灭',control:'据点争夺',...(supportsFleet(seed)?{fleet:'舰队开局'}:{})},control?'control':fleetStart?'fleet':'classic')}
     <div class="switch-rule match-options">
       <label title="闪电风暴 / 超时空传送 / 核弹 / 铁幕"><input type="checkbox" id="soloSuperWeapons" ${superWeapons?'checked':''}>超级武器</label>
-      <label title="占领后支援加快 20%，每 10 秒 +$20"><input type="checkbox" id="soloRelay" ${control||relay?'checked':''} ${control?'disabled':''}>中继站${control?' · 必选':''}</label>
+      <label title="${control?'据点争夺必须有中继站，切到基地歼灭即可关闭':'占领后支援加快 20%，每 10 秒 +$20'}"><input type="checkbox" id="soloRelay" ${control||relay?'checked':''} ${control?'disabled':''}>中继站${control?' · 必选':''}</label>
     </div>
     <section class="land-match"><b>陆战编组</b>${seg('formation',Object.fromEntries(['1v1',...Object.keys(landPresets)].map(k=>[k,k])),formation)}</section>
-    <p>${formation!=='1v1'?briefing:fleetStart?'自带船坞，中档和多档另有航母。':control?'先累计控制中继站 120 秒或歼灭敌军的一方获胜。':(sizeFor(seed)+' × '+sizeFor(seed)+' · '+descriptions[seed-1])}</p></div>
+    <p>${formation!=='1v1'?briefing:fleetStart?'自带船坞，中档和多档另有航母。':control?'控站累计 120 秒或歼灭敌军获胜。要关闭中继站，请切换到基地歼灭。':(sizeFor(seed)+' × '+sizeFor(seed)+' · '+descriptions[seed-1])}</p></div>
     </div><div class="row deploy-row">${botSummary(slots)}${act('deploy',icon('play')+' 开始作战',true)}</div>`,true)
   drawSolo()
 }
@@ -201,31 +200,21 @@ function lan(){
     <h3>通过房间码加入</h3>
     <small>请先用房主电脑的局域网地址打开本页。</small>
     <div class="row"><input id="code" type="text" maxlength="4" placeholder="房间码" aria-label="房间码" autocapitalize="characters" autocomplete="off" spellcheck="false">${act('join','加入房间',!!invite)}</div>`)
-  if(['8089','8090','8091'].includes(location.port)){
-    const createButton=dialog.querySelector('[data-act=create]')
-    const joinButton=dialog.querySelector('[data-act=join]')
-    createButton.disabled=joinButton.disabled=true
-    fetch('game.webmanifest',{method:'HEAD',cache:'no-store'}).then(response=>{
-      if(!createButton.isConnected)return
-      if(response.ok&&response.headers.get('X-Rift-Version')===RULES_VERSION){
-        createButton.disabled=joinButton.disabled=false
-        return
-      }
-      const newHost=new URL(location.href)
-      newHost.port='8088'
-      newHost.searchParams.delete('room')
-      newHost.searchParams.set('lan','1')
-      dialog.querySelector('p').textContent='此端口仍在运行旧版服务。请和队友一起到 8088 开房或加入，新版支持逐席选择国家。'
-      const link=document.createElement('a')
-      link.href=newHost.href
-      link.className='new-host'
-      link.textContent='进入新版作战室 · V'+RULES_VERSION
-      dialog.querySelectorAll('h3,small,.row').forEach(el=>el.remove())
-      createButton.replaceWith(link)
-    }).catch(()=>{
-      if(createButton.isConnected)dialog.querySelector('p').textContent='无法连接服务器，请刷新页面，或使用房主的 8088 地址。'
-    })
-  }
+  // Even the default port may still serve a previous simulation with new files.
+  const createButton=dialog.querySelector('[data-act=create]')
+  const joinButton=dialog.querySelector('[data-act=join]')
+  createButton.disabled=joinButton.disabled=true
+  net.checkVersion().then(()=>{
+    if(createButton.isConnected)createButton.disabled=joinButton.disabled=false
+  }).catch(error=>{
+    if(!createButton.isConnected)return
+    dialog.querySelector('p').textContent=error.status===426?error.message:
+      '无法连接局域网服务器，请检查房主的局域网地址和端口。'
+    dialog.querySelectorAll('h3,small,.row').forEach(el=>el.remove())
+    createButton.dataset.act='lan'
+    createButton.disabled=false
+    createButton.textContent='重新检测'
+  })
   if(/^[A-Z0-9]{4}$/.test(invite))$('code').value=invite
   $('code').onkeydown=e=>{if(e.key==='Enter')dialog.querySelector('[data-act=join]').click()}
 }
@@ -340,7 +329,7 @@ function guide(touch=coarse){
     <button class="action manual-link" data-act="arsenal">${icon('tank')} 装备图鉴 · 两军装备与国家特色 ${icon('next')}</button>
     <dl>${(touch?phone:keys).map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>
     <h3>中继站与支援</h3><p>空投、弹幕和伞降共用支援点。普通开局有 20 点，每 3 个游戏秒恢复 1 点，最多 100 点。装甲空投消耗 60 点，送来一辆坦克和两名步兵。弹幕消耗 80 点，3 秒后落下 7 发炮弹。首次空投需等 120 秒，首次弹幕需等 180 秒。用完一种，另一种也要等。中继站默认关闭，据点争夺和指定剧情需要开启。稳定控站后每 5 秒恢复 2 点。据点争夺中，同一落区周围 8 格需要 35 秒恢复，可转投侧翼。战役架次受当前任务限制。</p><p>派地面作战部队在中继站周围驻守 5 秒即可占领。控制期间，全队每人每 10 个游戏秒额外收入 20 资金。双方争夺时额外收入和支援加速暂停。中继站不加快生产和超级武器充能。</p>
-    <h3>战况与援防</h3><p>点左上角「战况」或按 F2 查看各席的国家、队伍和敌我关系。围墙以外的建筑遇袭时，附近 12 格内可还击的警戒与巡逻部队会赶来。脱战后回岗。</p><h3>抢修与破障</h3><p>选中作战部队点「破障」，再点树木或桥梁。断桥会阻断车辆与步兵。兵营训练工程师，选中后右键或轻点受损的己方建筑、友军建筑或桥面。抵达后立即修满，一次消耗一名工程师。</p>
+    <h3>战况与援防</h3><p>点左上角「战况」或按 F2 查看各席的国家、队伍和敌我关系。围墙以外的建筑遇袭时，附近 12 格内可还击的警戒与巡逻部队会赶来。脱战后回岗。</p><h3>抢修与破障</h3><p>点顶部扳手或按 Shift + H，可连续点选己方和队友的受损建筑，费用由你承担。再点同一栋可停修，满血自动结束。右键或点「退出」只收起扳手。</p><p>选中作战部队点「破障」，再点树木或桥梁。断桥会阻断车辆与步兵。兵营训练工程师，选中后右键或轻点受损的己方建筑、友军建筑或桥面。抵达后立即修满，一次消耗一名工程师。</p>
     <h3>剧情战役</h3><p>两条路线各八章，可直接选关。点金色目标栏或按句点键切换目标，点「电报」暂停并查看提示。每章有一次专属增援，空投限架次。两封急电都会暂停，暂缓后不替你决定。战役中继站每段资金有限，推进急电后补足，支援充能持续。保住初始指挥中心，完成额外目标并取胜可获得勋章。通关纪录保存在本浏览器中。</p>
     <h3>国家特色</h3><p>选好阵营后再选国家，每支军队仅能生产本国的专属装备。点右栏上方的国名可定位专属图标并查看科技要求。法国独有巨炮，适合架设在装甲部队的必经之路。其余盟军可选德国坦克杀手、英国狙击手、韩国玄鹰或美国伞兵。只有美国能选中机场点「伞降」，用 70 支援空降五人。苏联阵营可选苏联磁暴坦克、利比亚自爆车、古巴自爆兵或伊拉克辐射兵。磁暴坦克可移动放电，电弧能跳到邻近敌人。自爆车和自爆兵会波及友军，辐射区能持续压制地面敌人。</p>
     <h3>渡河与扩建</h3><p>工厂可生产两栖基地车。左侧“基地车”或 H 键定位车辆，命令它驶过河流。在对岸留出 4×4 平地，出现绿色轮廓时点“展开”或按 H，车辆会变为新的指挥中心。连续点“基地”或按空格可切换基地。</p>
@@ -369,7 +358,7 @@ function shortcuts(){
   const sections=[
     ['选择部队',[['Q','全军'],['I','步兵'],['K','装甲'],['N','作战舰艇'],['O','空军'],['Ctrl / ⌘ + 数字','保存编队'],['数字 × 2','定位编队']]],
     ['路线与护送',[['Shift + 右键','追加路点或跟随友军'],['Shift + R','编辑路线与撤点']]],
-    ['生产建造',[[ 'Shift + 1–5','直达生产栏'],['Tab','下一栏'],['Shift + Tab','上一栏'],['Alt / ⌥ + 1–9、0','按编号生产'],['Shift + B','指定出兵建筑'],['退格','取消队尾'],['反引号','部署建筑']]],
+    ['生产建造',[[ 'Shift + 1–5','直达生产栏'],['Tab','下一栏'],['Shift + Tab','上一栏'],['Alt / ⌥ + 1–9、0','按编号生产'],['Shift + B','指定出兵建筑'],['Shift + H','连续维修建筑'],['退格','取消队尾'],['反引号','部署建筑']]],
     ['战术指挥',[['F2','战况与队伍'],['E / P','突击 / 巡逻'],['G / X','警戒 / 停止'],['T / R','抢站 / 定位'],['Z / C / V','空投 / 弹幕 / 超武'],['Shift + V','时空传送 / 铁幕'],['J / L / U','运输船 / 接兵 / 登陆'],['H','基地车 / 展开'],['Shift + M','队内标记'],['Ctrl + 右键','强攻 / 破障']]],
     ['战场视角',[['空格','切换基地'],['W A S D','移动视角'],['鼠标贴边','八向滚屏'],['− / =','缩小 / 放大'],['M / Y','战术地图 / 警报'],['反斜杠','定位所选'],['B / F','生产栏 / 全屏'],['Esc / 斜杠','关闭快捷键']]]
   ]
@@ -397,8 +386,8 @@ function preferences(){
     ${camera('edgeSpeed','鼠标滚屏速度',edgeSpeedRange)}
     ${camera('touchSpeed','单指拖图速度',{min:.5,max:2.5})}
     ${camera('touchInertia','松手滑行惯性',{min:0,max:2})}</div>
-    <div class="sky-options"><label class="safe-choice">环境<select data-setting="weather" aria-label="战场环境">
-      ${[['auto','动态'],['lite','精简'],['day','常昼']].map(([k,v])=>'<option value="'+k+'" '+(settings.weather===k?'selected':'')+'>'+v+'</option>').join('')}</select></label>
+    <div class="sky-options"><label class="safe-choice">环境<select data-setting="weather" aria-label="战场环境" title="遭遇战固定白昼，战役选晴天可关闭昼夜变化">
+      ${[['auto','动态'],['lite','精简'],['day','晴天']].map(([k,v])=>'<option value="'+k+'" '+(settings.weather===k?'selected':'')+'>'+v+'</option>').join('')}</select></label>
     <label class="safe-choice">顶部避让<select data-setting="clearance" id="clearance">${['auto','0','16','24','32','44','56'].map((n,i)=>'<option value="'+n+'" '+(String(settings.clearance??'auto')===n?'selected':'')+'>'+(!i?'自动':i===1?'仅系统安全区':n+' 像素')+'</option>').join('')}</select></label></div>
     <h3>单人游戏速度</h3>${seg('speed',{'0.75':'0.75×','1.0':'1×','1.5':'1.5×','2.0':'2×'},settings.speed)}
     <div class="row">${act('back','完成',true)}</div>`)
@@ -671,7 +660,7 @@ async function handle(b){
     case 'opening':return net.configure({fleetStart:value==='fleet'})
     case 'reopen':return net.configure({lobby:true})
     case 'copy':return copy()
-    case 'start':return net.start()
+    case 'start':return mode==='lobby'?net.start(undefined,$('roomRelay').value==='on'):net.start()
     case 'guide':return guide()
     case 'arsenal':return arsenal(value)
     case 'device':return guide(value==='touch')

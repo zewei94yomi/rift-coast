@@ -73,7 +73,7 @@ export function superSetting(room) {
   const state=room.superWeapons===false?'off':'on'
   return `<div class="match-options"><select id="roomSuperWeapons" aria-label="超级武器" title="闪电风暴、超时空传送、核弹和铁幕，开局后锁定" ${host?'':'disabled'}>
     ${option('on','超武 · 开',state)}${option('off','超武 · 关',state)}</select>
-    <select id="roomRelay" aria-label="中继站" title="占领后支援加快 20%，每 10 秒 +$20" ${host?'':'disabled'}>
+    <select id="roomRelay" aria-label="中继站" title="${host?'占领后支援加快 20%，每 10 秒 +$20':'仅房主可更改中继站规则'}" ${host?'':'disabled'}>
       ${option('off','中继站 · 关',room.relay?'on':'off')}${option('on','中继站 · 开',room.relay?'on':'off')}</select></div>`
 }
 
@@ -113,10 +113,11 @@ export function warRoom(room,show){
   const focus=document.activeElement?.matches('#officers select:focus-visible')?document.activeElement.dataset:null
   const expanded=$('invitePanel')&&!$('invitePanel').hidden
   const address=$('addresses')?.value||'0'
-  const allySlot=room.bots.some((bot,i)=>bot&&teams[i]===teams[room.host])
-  const joinTip=allySlot?'好友加入将优先接替房主队的电脑。':'好友加入将接替对手队的电脑。'
+  const allySlot=room.bots.findIndex((bot,i)=>bot&&teams[i]===teams[room.host])
+  const next=allySlot>=0?allySlot:room.bots.findIndex(Boolean)
+  const joinTip=next<0?'席位已满':'下一位好友将接替 '+teamName(teams[next])+' P'+(next+1)+' 的电脑。'
   const hasRandom=active.some(i=>room.countries?.[i]==='random')
-  const info=room.reason||(hasRandom?'每局在所选阵营内随机抽取。':host&&room.formation&&bots?joinTip:host?'可为自己和电脑选择阵营与国家。':'可选择自己的阵营、国家和队伍。')
+  const info=room.reason||(hasRandom?'每局在所选阵营内随机抽取。':host&&room.formation&&bots?joinTip:host?'可为自己和电脑选择阵营与国家。':'阵营、国家和队伍自选，中继站由房主设置。')
   show('lobby',`作战室 <b class="room-code">${code}</b> <small>${live} 真人　${bots} 电脑${large?'<span class="more-slots">　↕ 9 席</span>':''}</small>`,`
     <div class="briefing ${large?'expanded-roster':''}">
       <section class="map-panel">

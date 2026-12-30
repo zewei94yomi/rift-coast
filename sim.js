@@ -555,7 +555,7 @@ function relocate(g,e,x,y){
     const ratio=e.hp/maxHp(g,e)
     e.type='mcv'
     e.packedHQ=true
-    e.repairing=false
+    stopRepair(e)
     e.turretAngle=e.angle
     e.hp=Math.max(1,Math.floor(maxHp(g,e)*ratio))
     e.unpackLimit=ratio
@@ -1479,7 +1479,24 @@ function issueOrders(g,owner,c,units) {
     primary[site.type]=site.id
     return true
   }
-  if (kind === 'repair' || kind === 'sell' || kind === 'rally') {
+  if (kind === 'repair') {
+    if(c.active!==undefined&&typeof c.active!=='boolean')return '维修指令无效'
+    let changed=false,reason='请点受损的己方或队友建筑'
+    for(const site of units){
+      const problem=repairProblem(g,owner,site)
+      if(problem){reason=problem;continue}
+      // Duplicate taps in the same LAN frame must never invert an order.
+      const active=c.active??!site.repairing
+      if(!active)stopRepair(site)
+      else if(!site.repairing){
+        site.repairing=true
+        site.repairBy=owner
+      }
+      changed=true
+    }
+    return changed||reason
+  }
+  if (kind === 'sell' || kind === 'rally') {
     const sites = units.filter(building)
     if (!sites.length) return '请先选择己方建筑'
     if (kind === 'rally' && !hasPoint) return '请选择集结点'
@@ -1496,9 +1513,6 @@ function issueOrders(g,owner,c,units) {
         if (!e.fieldIssued) g.players[owner].money += Math.floor(.5 * d.cost * e.hp / d.hp)
         e.hp=0
         emit(g,'sell',e)
-      } else if (kind === 'repair') {
-        if (e.hp>=d.hp) continue
-        e.repairing = !e.repairing
       } else {
         if (!producerTypes.includes(e.type)) continue
         e.rally={x,y}
@@ -1507,7 +1521,7 @@ function issueOrders(g,owner,c,units) {
     }
     if (kind === 'sell') removeDead(g)
     if (changed) return true
-    return {sell:'指挥中心无法出售', repair:'建筑完好', rally:'请选择生产部队的建筑'}[kind]
+    return {sell:'指挥中心无法出售', rally:'请选择生产部队的建筑'}[kind]
   }
   const mobile=units.filter(e => !building(e))
   if(kind==='load')return loadShip(g,s,s.entities.get(c.target),mobile)
@@ -1676,7 +1690,7 @@ export function command(g, owner, c) {
     return true
   }
   if (!Array.isArray(c.ids) || !c.ids.length || c.ids.length>512) return '请选择单位'
-  const units = [...new Set(c.ids)].map(id=>s.entities.get(id)).filter(e=>e && living(e) && e.owner===owner)
+  const units = [...new Set(c.ids)].map(id=>s.entities.get(id)).filter(e=>e && living(e) && (e.owner===owner||kind==='repair'&&allied(e.owner,owner,g)))
   if (!units.length) return '请选择己方单位'
   if(kind==='relocate'){
     if(units.length!==1)return '请选择一座主基地'
@@ -1795,17 +1809,36 @@ function production(g, owner, dt) {
   }
 }
 
-function repair(g,e,p,order,dt) {
+export function repairProblem(g,owner,site) {
+  if(!site||!living(site)||!building(site)||!allied(site.owner,owner,g))return '请点受损的己方或队友建筑'
+  if(site.hp>=maxHp(g,site))return '建筑完好'
+  // The owner can always stop repairs. A third seat cannot interrupt or
+  // redirect payments, even if that seat shares the same team.
+  if(site.repairing&&site.owner!==owner&&site.repairBy!==owner)return '队友正在维修'
+  return ''
+}
+function stopRepair(e){
+  e.repairing=false
+  delete e.repairBy
+}
+export function repairCost(g,e) {
+  const d=defFor(g,e.owner,e.type)
+  const restored=Math.min(Math.max(0,maxHp(g,e)-e.hp),16)
+  return Math.ceil((d.cost||2000)*.45*restored/d.hp)
+}
+function repair(g,e,order,dt) {
+  const payer=e.repairBy??e.owner
+  if(g.eliminated[payer]||!allied(e.owner,payer,g)||e.hp>=maxHp(g,e))return stopRepair(e)
+  const p=g.players[payer]
   order.repairTime=(order.repairTime||0)-dt
   if (order.repairTime>0) return
   order.repairTime=.4
-  const d=defFor(g,e.owner,e.type)
-  const restored=Math.min(d.hp-e.hp,16)
-  const cost=Math.ceil((d.cost||2000)*.45*restored/d.hp)
+  const cost=repairCost(g,e)
   if (cost<=p.money) {
     p.money-=cost
-    e.hp+=restored
-    if (e.hp>=d.hp) e.repairing=false
+    const full=maxHp(g,e)
+    e.hp=Math.min(e.hp+16,full)
+    if (e.hp>=full) stopRepair(e)
   }
 }
 
@@ -2037,7 +2070,13 @@ function harvest(g,e,o,dt) {
     }
     return
   }
-  const n=Math.min(Math.max(1,Math.round(75*dt)),300-e.cargo,o.ore.amount)
+  // Bank fractional work on this order so a short tick cannot generate a
+  // free unit of ore. A 300-unit load takes eight seconds on the deposit.
+  // Scripted missions retain their original 20 Hz supply rate.
+  const effort=(o.miningCredit||0)+(g.mission?80:37.5)*dt
+  const whole=Math.floor(effort+1e-9)
+  o.miningCredit=effort-whole
+  const n=Math.min(whole,300-e.cargo,o.ore.amount)
   o.ore.amount-=n
   e.cargo+=n
   if (o.ore.kind==='gem') e.gems+=n
@@ -2495,7 +2534,7 @@ function engineerOrder(g,s,e,o,dt){
   if(bridge)setDurability(g,s,site,site.maxHp)
   else{
     site.hp=defFor(g,site.owner,site.type).hp
-    site.repairing=false
+    stopRepair(site)
     site.servicedUntil=g.time+2
   }
   emit(g,'restored',{owner:e.owner,type:site.type,x:site.cx??site.x,y:site.cy??site.y})
@@ -2509,7 +2548,7 @@ function act(g,e,dt) {
   const s=runtime.get(g), p=g.players[e.owner], o=s.orders.get(e.id), d=defFor(g,e.owner,e.type)
   if (building(e)) {
     if (e.disabledUntil>g.time) return
-    if (e.repairing) repair(g,e,p,o,dt)
+    if (e.repairing) repair(g,e,o,dt)
     if (p.used>p.power) return
     if (e.type==='phaseLab' && g.superWeapons!==false) {
       const next=(p.phaseCharge||0)+dt*100/PHASE_TIME
@@ -2702,7 +2741,7 @@ function spaceUnits(g) {
 // player. Difficulty changes its reaction time, economy and reserve doctrine.
 const doctrines = {
   easy:   {think:3,   first:255, wave:110, keep:6, max:16, mines:1, guns:1, radar:205, air:280, scout:36, raid:130, squad:1, support:100, reinforce:26, sortie:130, super:420},
-  normal: {think:1.5, first:155, wave:68,  keep:6, max:26, mines:2, guns:2, radar:90,  air:145, scout:26, raid:72,  squad:2, support:62,  reinforce:18, sortie:75,  super:250},
+  normal: {think:1.5, first:155, wave:68,  keep:6, max:26, mines:2, guns:2, radar:150, air:230, scout:26, raid:72,  squad:2, support:62,  reinforce:18, sortie:75,  super:350, lab:200, silo:265, phase:310},
   hard:   {think:.7,  first:54,  wave:37,  keep:2, max:56, mines:3, guns:3, radar:56,  air:84,  scout:8,  raid:29,  squad:3, support:25,  reinforce:12, sortie:20,  super:0}
 }
 
@@ -2828,6 +2867,13 @@ function aiBuild(g,s,policy,count,danger) {
   }
   if (!count('hq')) return 0
   const have=t=>count(t)||Number(defense?.type===t)
+  // A wall can change the army mix, but should not fast-track a normal
+  // opponent through radar and aviation before the first wave.
+  const rush=s.ai!=='normal' && policy.screen
+  const stormPlan=g.superWeapons && g.factions[s.owner]==='allies'
+  const research=policy.lab??policy.radar+(stormPlan?20:30)
+  const aviation=count('shipyard') || policy.screen&&!policy.screen.guards.length ||
+    s.nation.special==='falcon' || s.nation.special==='para'
   let next
   if (!count('power') || p.used>p.power) next='power'
   else if (!count('refinery')) next='refinery'
@@ -2839,17 +2885,17 @@ function aiBuild(g,s,policy,count,danger) {
   else if (policy.regroup&&count('radar')) return 0
   else if (policy.regroup&&g.time>=policy.radar&&!count('radar'))next='radar'
   else if (!isLand(g.seed) && !count('shipyard') && g.time>policy.radar*.74) next='shipyard'
-  else if ((policy.screen||g.time>policy.radar) && !count('radar')) next='radar'
-  else if (policy.screen && !count('airfield') && count('radar') && !policy.screen.guards.length) next='airfield'
+  else if ((rush||g.time>policy.radar) && !count('radar')) next='radar'
+  else if (rush && !count('airfield') && count('radar') && !rush.guards.length) next='airfield'
   else if (danger && DEFS[danger.type].flying && !have('flak')) next='flak'
   else if (s.nation.special==='siegeGun' && count('radar') && !have('siegeGun') && !defense && g.time>=policy.air) next='siegeGun'
-  else if (g.superWeapons&&g.factions[s.owner]==='allies'&&count('radar')&&
-    g.time>=policy.radar+20&&!count('lab')) next='lab'
-  else if (count('radar') && (count('shipyard') || s.nation.special==='falcon' || s.nation.special==='para') && !count('airfield') && g.time>=policy.air*.8) next='airfield'
-  else if (count('radar') && g.time>=policy.radar+30 && !count('lab')) next='lab'
-  else if (g.superWeapons!==false && count('lab') && g.time>policy.air+16 && !have('superweapon')) next='superweapon'
+  else if (stormPlan && count('radar') && g.time>=research && !count('lab')) next='lab'
+  else if (aviation && count('radar') && !count('airfield') && g.time>=policy.air*.8) next='airfield'
+  else if (count('radar') && g.time>=research && !count('lab')) next='lab'
+  else if (policy.airOrder) return 0
+  else if (g.superWeapons!==false && count('lab') && g.time>(policy.silo??policy.air+16) && !have('superweapon')) next='superweapon'
   else if (g.superWeapons && count('lab') && count('superweapon') &&
-    g.time>policy.air+38 && !have('phaseLab') && !defense && !danger && g.time>=(s.investUntil||0) &&
+    g.time>(policy.phase??policy.air+38) && !have('phaseLab') && !defense && !danger && g.time>=(s.investUntil||0) &&
     (p.money>=defFor(g,s.owner,'phaseLab').cost+500 || s.expanded || g.time>policy.air+178)) next='phaseLab'
   else if (g.time<s.investUntil&&!s.counter&&!s.expanded&&!count('mcv'))return 0
   else if ((g.mode==='coop' || g.time>90 && p.money>2000) && count('barracks')<2) next='barracks'
@@ -2872,6 +2918,15 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
   const p=g.players[s.owner]
   const stalled=s.breach&&!policy.regroup
   const counter=stalled?null:s.counter?.kind
+  if(policy.airOrder){
+    const type=policy.airOrder,d=defFor(g,s.owner,type)
+    if(p.money<reserve+d.cost)return
+    if(!p[queueFor(type)+'Queue'].length && command(g,s.owner,{kind:'train',type})===true){
+      if(type==='falcon')s.nextSpecial=g.time+d.time+12
+      if(type==='fighter')s.nextFlight=g.time+58
+      if(type==='carrier')s.firstCarrier=true
+    }
+  }
   // With a secure home front, save part of a surplus for a second HQ.
   // A raid immediately frees the budget. A short time limit prevents
   // the AI waiting forever when its ore field runs dry.
@@ -2886,7 +2941,7 @@ function aiTrain(g,s,policy,count,reserve,airThreat,seaThreat,demand) {
     }else if(expand&&!g.control&&!g.mission&&!g.fleetStart&&s.ai!=='easy'&&
         (!g.superWeapons||count('superweapon'))&&committed(g,s.owner)>=18&&p.money>=1800){
       if(g.time>=(s.nextInvestment||0)){
-        s.investUntil=g.time+55
+        s.investUntil=g.time+(s.ai==='normal'?85:55)
         s.nextInvestment=g.time+100
       }
       if(g.time<s.investUntil)return
@@ -3201,6 +3256,11 @@ function aiSupport(g,s,policy,spotted,troops,threat) {
   const usa=s.nation.special==='para' && owns(g,s.owner,'airfield')
   const relay=g.beacon.owner===s.team
   const next=objective?18:relay&&s.breach?21:policy.support
+  // Reserve enough charge to reinforce the relay once with the national
+  // airborne squad, even if the starting army reached its tactical target.
+  // The normal population cap and visible landing requirements still apply.
+  const firstFlight=usa && !s.airborne && !threat && (!objective||g.beacon.owner===s.team)
+  if(firstFlight && p.charge<SUPPORT.paradrop.cost)return
   // Once the front reaches a surveyed site, land behind its guns. At
   // least one scout must have made it there and still be providing sight.
   if(s.breach&&!threat){
@@ -3219,11 +3279,6 @@ function aiSupport(g,s,policy,spotted,troops,threat) {
       }
     }
   }
-  // Reserve enough charge to reinforce the relay once with the national
-  // airborne squad, even if the starting army reached its tactical target.
-  // The normal population cap and visible landing requirements still apply.
-  const firstFlight=usa && !s.airborne && !threat && (!objective||g.beacon.owner===s.team)
-  if(firstFlight && p.charge<SUPPORT.paradrop.cost)return
   // Prefer groups over individual targets. Avoid wasting an expensive salvo
   // on a moving scout or an airborne formation.
   const targets=spotted.filter(e=>!DEFS[e.type].flying && e.type!=='wall')
@@ -4015,6 +4070,18 @@ function aiThink(g,s) {
   s.encircle=s.breach&&!g.mission&&s.ai!=='easy'&&
     g.time-(s.breakthrough??policy.first)>policy.wave*(g.fleetStart?5:3)
   if(!threat&&!engaged)policy.screen=screenedSite(g,s,spotted,troops)
+  // Give the first air wing a chance to accrue its fee before optional
+  // purchases. Skip this in combat, with interrupted income or after the
+  // opening, so a failed sortie never stalls production indefinitely.
+  if(s.ai==='normal' && !threat && count('airfield') && count('hq') && count('refinery') &&
+      count('harvester')>=count('refinery') && committed(g,s.owner)<MAX_UNITS &&
+      g.time>policy.radar && g.time<policy.air+180 &&
+      own.some(e=>e.type==='harvester'&&e.order==='harvest'&&!e.mineBlocked&&!e.unloadBlocked&&e.goal)){
+    if(g.fleetStart && count('lab') && !s.nextFlight && !count('fighter'))policy.airOrder='fighter'
+    else if(s.nation.special==='falcon' && !s.nextSpecial)policy.airOrder='falcon'
+    else if(!g.fleetStart && !s.firstCarrier && !count('carrier') && count('shipyard') &&
+        (count('submarine') || count('destroyer')))policy.airOrder='carrier'
+  }
   const recovering=aiRecovery(g,s,count,sites)
   if(!recovering)fortify(g,s,count)
   const reserve=!recovering || g.players[s.owner].buildQueue.length ? aiBuild(g,s,policy,count,threat) : 0
