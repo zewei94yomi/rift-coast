@@ -28,7 +28,7 @@ async function read(table,key){
 export async function slots(){
   return (await read('index')).sort((a,b)=>b.at-a.at)
 }
-export const compatibleSave=version=>version===RULES_VERSION||version==='17.0'||version==='16.0'
+export const compatibleSave=version=>version===RULES_VERSION||version==='18.0'||version==='17.0'||version==='16.0'
 
 // Old saves contain resolved nations. New matches keep the original random
 // selections as well, so only those seats draw again on rematch.

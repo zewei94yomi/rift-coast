@@ -2,6 +2,7 @@ import { SIZE, FOUR_PORTS, LAND_SIZE, maxPlayers, isLand, supportsFleet, facing,
 import {bridgeSpans, deckAt, terrainMap, terrainTarget, setDurability, nearestSection, repairSite} from './demolition.js'
 import {COUNTRIES,allowedSpecial,countryOf,defaultCountry,resolveCountry,validCountry} from './countries.js'
 import {Grid} from './exploration.js'
+import {INITIAL_SUPPORT,recharge,supportRate,supportTip} from './support-clock.js'
 export { SIZE, createMap }
 
 export const BEACON_RADIUS = 4
@@ -36,7 +37,7 @@ export const DEFENSE = ['turret','wall','bunker','flak','superweapon','siegeGun'
 export const DEFS = {
   engineer: unit('工程师','抵达后一次修满己方或队友建筑、桥梁，完成任务后离队。右键或轻点受损目标',85,360,5,'barracks',[],3.15,9,0,0,1,{infantry:true,utility:true}),
   siegeGun: structure('巨炮','法国 · 射程 16 格，重炮压制装甲集群。射速慢，需配机枪堡防步兵',2,1650,1680,19,-90,['radar'],18,
-    {faction:'allies',country:'法国',range:16,damage:215,interval:4,splash:2.7,vsArmor:1.2,vsInfantry:.4,vsBuilding:.85}),
+    {faction:'allies',country:'法国',clearsWalls:true,range:16,damage:215,interval:4,splash:2.7,vsArmor:1.2,vsInfantry:.4,vsBuilding:.85}),
   beamTower: structure('联光塔','单发击倒一名步兵，五发摧毁普通坦克。6 格内最多三座友方塔协同对付载具，双塔可一击摧毁普通坦克',1,850,1200,14,-60,['radar'],11,
     {faction:'allies',range:9,damage:110,interval:2.2,linkRange:6,vsInfantry:3.5}),
   sharpshooter: unit('狙击手','英国 · 射程 14 格，优先狙杀步兵。难以击穿载具和建筑',92,570,7,'barracks',['radar'],2.85,17,14,34,2.65,
@@ -64,7 +65,7 @@ export const DEFS = {
     {range: 8, damage: 23, interval: .45, antiAir: true, vsAir: 1.4}),
   radar: structure('相控雷达', '侦察 21 格，断电降至 5 格。全队探明的区域永久可视', 2, 850, 850, 11, -40, ['factory'], 21),
   airfield: structure('机场', '部署直升机与战机，多座机场可加速生产', 3, 1300, 1350, 16, -55, ['radar']),
-  wall: structure('合金墙', '阻挡地面部队。自动连接横竖 6 格内的己方墙，每补一段 $55。部署前可切到单段', 1, 1050, 55, 1, 0, [], 3),
+  wall: structure('合金墙', '拦截敌方坦克炮与枪弹。导弹、曲射和空袭能越墙。步兵不能拆墙。横竖 6 格连墙，每段 $55', 1, 525, 55, 1, 0, [], 3),
   shipyard: structure('船坞','在 18 格内水域建造，部署舰艇。至少覆盖 3 格水面，桥下可通航',3,1450,950,11,-35,['refinery'],12),
   lab: structure('研究所','解锁磁轨枪兵、棱光战车和巡洋舰等高级装备',2,920,1200,14,-45,['radar'],10),
   superweapon: structure('风暴塔','覆盖 8 格，瘫痪敌军、生产和发电 8 秒。首轮命中电站或超武扣除敌方超武 35 充能。不伤友军，充能 90 秒',3,1500,2200,23,-95,['lab'],11),
@@ -75,7 +76,7 @@ export const DEFS = {
   depot: structure('维修站','自动修复 6 格内友军车辆、舰船和飞机，缺电停机',2,980,700,9,-25,['factory'],8,
     {repairRadius:6,heal:14}),
   mortar: unit('迫击炮兵','曲射榴弹压制密集步兵，难以穿透坦克装甲',97,350,5,'barracks',['factory'],2.25,13,8.7,58,2.55,
-    {faction:'soviet',infantry:true,splash:2.1,vsInfantry:1.4,vsArmor:.55}),
+    {faction:'soviet',infantry:true,clearsWalls:true,splash:2.1,vsInfantry:1.4,vsArmor:.55}),
   heavy: unit('磁轨枪兵','磁轨穿甲弹穿透首个目标，打击后方敌军',170,460,6,'barracks',['lab'],2,10,7,56,1.8,
     {infantry:true,pierce:3.5}),
   commando: unit('特工','高速突击，连射四发破拆弹，擅长摧毁建筑',235,850,9,'barracks',['lab'],3.9,11,6,25,1.75,
@@ -85,13 +86,13 @@ export const DEFS = {
   assault: unit('棱光战车','长程光束贯穿目标并灼烧后排，擅长击穿密集阵线',500,1120,12,'factory',['lab'],3.1,12,9.4,125,2.5,
     {pierce:4.5,mobileGun:true}),
   aa: unit('导弹车','机动防空，连射三枚导弹，对装甲和建筑伤害减半',285,540,6,'factory',[],4.25,12,7.5,16,1.9,
-    {antiAir:true,burst:3,vsAir:2.85,vsArmor:.5,vsBuilding:.5,mobileGun:true}),
+    {clearsWalls:true,antiAir:true,burst:3,vsAir:2.85,vsArmor:.5,vsBuilding:.5,mobileGun:true}),
   fighter: unit('截击机','双发导弹，擅长拦截敌机和袭击舰船，对地威力较低',270,1260,12,'airfield',['lab'],7.4,14,8,46,1.7,
     {antiAir:true,burst:2,vsAir:1.75,vsShip:1.35,vsArmor:.65,vsBuilding:.55,flying:true}),
   cutter: unit('快艇','高速侦察快艇，机枪扫射，可防空',285,440,5,'shipyard',[],5.4,15,6.5,13,.34,
     {naval:true,antiAir:true,vsInfantry:1.6,mobileGun:true}),
   destroyer: unit('驱逐舰','双发巡航导弹，远距离对空对海，支援沿岸部队',730,940,10,'shipyard',[],3.55,15,11.5,50,1.9,
-    {naval:true,antiAir:true,vsAir:1.7,burst:2,mobileGun:true}),
+    {naval:true,clearsWalls:true,antiAir:true,vsAir:1.7,burst:2,mobileGun:true}),
   cruiser: unit('巡洋舰','超远距离棱光主炮，可贯穿多重目标，兼顾防空',1250,1700,18,'shipyard',['lab'],2.45,18,15,190,3,
     {naval:true,antiAir:true,pierce:4.5,vsBuilding:1.4,mobileGun:true}),
   transport: unit('运输船','两栖气垫船，载量 8 格。步兵占 1 格，战车占 3 格，可直接驶上陆地',585,800,8,'shipyard',[],4.5,11,4.5,10,.54,
@@ -103,12 +104,12 @@ export const DEFS = {
   rifle: unit('游骑兵', '远程反步兵，对装甲和工事穿透力弱', 105, 100, 2.5, 'barracks', [], 2.55, 8, 5.1, 11, .56,
     {infantry: true, vsArmor:.6}),
   rocket: unit('导弹兵', '远程导弹攻击装甲，对飞机额外造成 50% 伤害', 90, 230, 4.2, 'barracks', [], 2.25, 9, 6.8, 44, 1.7,
-    {infantry: true, antiAir: true, vsAir: 1.5, vsArmor:1.32, vsInfantry:.85}),
+    {infantry: true, clearsWalls:true, antiAir: true, vsAir: 1.5, vsArmor:1.32, vsInfantry:.85}),
   scout: unit('侦察车', '高速广域侦察，可防空，克制步兵', 230, 360, 5, 'factory', [], 4.65, 14, 5, 14, .42,
     {antiAir: true, vsArmor:.75}),
   tank: unit('主战坦克', '长射程稳定炮，可在移动中精准打击单体目标', 490, 640, 7.5, 'factory', [], 3.15, 9, 6.8, 64, 1.55),
   arty: unit('榴炮', '超远距离精确轰击，对建筑额外造成 55% 伤害', 235, 850, 10, 'factory', ['radar'], 2.05, 12, 11.5, 105, 3.5,
-    {splash: 1.7}),
+    {clearsWalls:true,splash: 1.7}),
   harvester: unit('矿车', '高机动矿车，采集金矿或彩矿，配短程自卫机枪', 630, 700, 9, 'factory', [], 2.9, 7, 4, 8, .72, {utility:true}),
   heli: unit('直升机', '快速穿越河流和树林，兼顾拦截与对地猎袭', 295, 960, 11, 'airfield', [], 5.5, 11, 6.5, 33, .83,
     {antiAir: true, flying: true, vsAir:1.25})
@@ -133,7 +134,7 @@ const sovietDefs = {
     power:-45,range:7.25,damage:77,splash:1.5,interval:1.6,hp:730,vsAir:1},
   radar: {...DEFS.radar,name:'预警雷达',desc:'侦察 19 格，断电降至 5 格。全队探明的区域永久可视',sight:19,hp:1050},
   airfield: {...DEFS.airfield,name:'机场',desc:'部署武直，多座机场可加速生产',hp:1450,power:-60},
-  wall: {...DEFS.wall,name:'钢墙',hp:1200},
+  wall: {...DEFS.wall,name:'钢墙',hp:600},
   shipyard: {...DEFS.shipyard,name:'船坞',hp:1700,power:-40},
   lab: {...DEFS.lab,name:'设计院',desc:'解锁喷火卫兵、破城坦克和战列舰等高级装备',hp:1100,power:-50},
   superweapon: {...DEFS.superweapon,name:'核弹井',desc:'核弹半径 15 格，建筑受外围冲击较轻。会误伤己方。充能 90 秒，缺电暂停',hp:1700,power:-115},
@@ -149,7 +150,7 @@ const sovietDefs = {
   mcv: {...DEFS.mcv,name:'基地车',hp:1100,speed:2.3,damage:16,interval:1.05},
   assault: {...DEFS.assault,name:'破城坦克',desc:'重装攻坚，巨型榴弹对建筑和地面集群造成高伤害',
     hp:845,cost:1280,time:14,range:7,speed:1.94,damage:140,interval:3,pierce:0,splash:2.2,vsBuilding:1.5},
-  aa: {...DEFS.aa,name:'高炮车',desc:'双联高炮扫射机群，对装甲和建筑伤害减半',hp:345,speed:3.75,range:6.4,
+  aa: {...DEFS.aa,name:'高炮车',desc:'双联高炮扫射机群，对装甲和建筑伤害减半',clearsWalls:false,hp:345,speed:3.75,range:6.4,
     damage:13,burst:2,interval:.78,vsAir:2.05,splash:1.2},
   fighter: {...DEFS.fighter,name:'轰炸机',desc:'大范围高爆炸弹轰炸地面，配防御机炮拦截飞机',
     hp:435,cost:1340,speed:5.95,range:6.6,damage:130,interval:2.65,splash:2.55,vsArmor:.88,vsBuilding:1.3,burst:1,vsShip:1,vsAir:.6},
@@ -158,7 +159,7 @@ const sovietDefs = {
   destroyer: {...DEFS.destroyer,name:'导弹舰',desc:'射程 13.65 格，三发齐射覆盖海岸，可拦截空中威胁',
     hp:800,speed:3.15,range:13.65,damage:45,interval:2.65,vsAir:1,burst:3,splash:1.45},
   cruiser: {...DEFS.cruiser,name:'战列舰',desc:'重甲战列舰，双联主炮对沿岸工事致命，可防空',
-    hp:1400,speed:2.2,range:14,damage:112,interval:3.6,burst:2,pierce:0,splash:2.3,vsBuilding:1.5},
+    clearsWalls:true,hp:1400,speed:2.2,range:14,damage:112,interval:3.6,burst:2,pierce:0,splash:2.3,vsBuilding:1.5},
   transport: {...DEFS.transport,name:'登陆船',desc:'重装履带登陆船，载量 8 格。步兵占 1 格，战车占 3 格，可直接驶上陆地',hp:765,speed:3.8,damage:18,interval:.78},
   submarine: {...DEFS.submarine,name:'重潜艇',desc:'潜航伏击，重型鱼雷重创舰艇与船坞。开火后短暂暴露',hp:515,speed:3.4,range:11,damage:275,burst:1,interval:4.7},
   carrier: {...DEFS.carrier,name:'重航母',desc:'派出双机编队进行范围轰炸。敌方防空可拦截机群',hp:1880,speed:1.8,range:18,damage:158,interval:7.8,wing:2,splash:2.25},
@@ -245,7 +246,7 @@ const tile = (g,x,y) => Math.floor(x) + g.size * Math.floor(y)
 const cell = (g,i) => ({x: i % g.size + .5, y: Math.floor(i / g.size) + .5})
 
 function commander(faction='allies') {
-  return {faction,money: 6000, charge: 40, power: 0, used: 0, buildQueue: [], defenseQueue: [], unitQueue: [], vehicleQueue: [], navyQueue: [], superCharge:0,
+  return {faction,money: 6000, charge: INITIAL_SUPPORT, power: 0, used: 0, buildQueue: [], defenseQueue: [], unitQueue: [], vehicleQueue: [], navyQueue: [], superCharge:0,
     stats: {income: 0, built: 0, trained: 0, destroyed: 0, lost: 0}}
 }
 
@@ -257,6 +258,7 @@ export function spawn(g, owner, type, x, y) {
   if (type === 'harvester') e.cargo = e.gems = 0
   if (def.range) e.turretAngle = angle
   g.entities.push(e)
+  if(type==='wall')(state.walls??=new Set()).add(e)
   state.entities.set(e.id, e)
   if (def.kind === 'unit') e.order = type === 'harvester' ? 'harvest' : 'guard'
   state.orders.set(e.id, {cooldown: 0, home: {x,y}})
@@ -645,7 +647,7 @@ function updateBeacon(g,s,dt) {
     // Normal support accrues even on battlefields without a capturable site.
     for(let i=0;i<g.players.length;i++){
       const p=g.players[i]
-      if(!g.eliminated[i]&&p.charge<100)p.charge=Math.min(100,Math.round((p.charge+dt)*1000)/1000)
+      if(!g.eliminated[i]&&p.charge<100)p.charge=recharge(p.charge,dt)
     }
     return
   }
@@ -693,8 +695,7 @@ function updateBeacon(g,s,dt) {
   for (let i=0;i<g.players.length;i++) {
     if (g.eliminated[i]) continue
     const p=g.players[i], held=active && side(i,g)===team
-    // Fixed-point rounding keeps the displayed integer in sync with the price check.
-    p.charge=Math.min(100,Math.round((p.charge+dt*(held ? 1.2 : 1))*1000)/1000)
+    p.charge=recharge(p.charge,dt,held)
     if (payday && held) {
       // Dispatches reopen a finite requisition budget. Radio charge remains independent.
       const supply=i===0&&g.mission?.supply
@@ -760,7 +761,7 @@ export function canSupport(g,owner,kind,x,y) {
     if (p.superCharge<d.cost) return '超级武器尚未就绪'
     return validPoint(g,x,y) ? true : '请选择地图内的位置'
   }
-  if (p.charge<d.cost) return '支援能量不足，控制中继站可加速充能'
+  if (p.charge<d.cost) return '支援能量不足 · '+supportTip(d,p.charge,supportRate(g.beacon,side(owner,g)))
   if (!validPoint(g,x,y)) return '请选择地图内的位置'
   if (!visible(g,owner,x,y)) return '请选择己方视野内的位置'
   const team=airlift(kind)
@@ -932,7 +933,10 @@ function emit(g, kind, e, target, cause) {
   if (kind==='shot' || kind==='link' || kind==='veteran' || kind==='unloaded') event.source=e.id
   if (kind==='shot' && e.jump) {event.jump=e.jump;event.jumpFrom=e.jumpFrom}
   if (kind==='veteran') event.rank=e.rank
-  if (kind==='loss'){event.value=e.value;event.source=e.id}
+  if (kind==='loss'){
+    event.value=e.value
+    event.source=e.id
+  }
   if (kind==='deposit') {
     event.value=e.cargo+e.gems
     event.gems=e.gems
@@ -979,7 +983,7 @@ export function canProduce(g, owner, type) {
 
 // Tile navigation. The priority queue stores (octile distance + travel cost, tile)
 // as a single number. Search epochs avoid clearing the whole map for each unit.
-function findPath(s, from, to, blocked) {
+function findPath(s, from, to, blocked, cuts=null) {
   const N=s.size, area=N*N
   const {cost, prev, seen, closed} = s
   const mark = ++s.search, heap = [from]
@@ -1013,9 +1017,10 @@ function findPath(s, from, to, blocked) {
     for (let dy=-1; dy<=1; dy++) for (let dx=-1; dx<=1; dx++) {
       if (x+dx<0 || x+dx>=N || y+dy<0 || y+dy>=N) continue
       const j = i+dx+dy*N
-      if (blocked[j] || closed[j] === mark) continue
+      if (closed[j] === mark || blocked[j] && !cuts?.has(j)) continue
       if (dx && dy && (blocked[i+dx] || blocked[i+dy*N])) continue
-      const c = cost[i] + (dx && dy ? 14 : 10)
+      // A simulated cut costs more than any simple walking route.
+      const c = cost[i] + (dx && dy ? 14 : 10) + (blocked[j] ? 14*area : 0)
       if (seen[j] === mark && cost[j] <= c) continue
       seen[j] = mark
       cost[j] = c
@@ -1296,7 +1301,7 @@ function flyWings(g,s,dt){
 
 export function acceptsTarget(e,target,g) {
   const d=DEFS[e?.type],t=DEFS[target?.type]
-  if (!d || !t) return false
+  if (!d || !t || (target.type==='wall'&&d.infantry)) return false
   if (e.type==='submarine') {
     if(!t.naval&&target.type!=='shipyard')return false
     if(!g)return true
@@ -1390,7 +1395,8 @@ function issueOrders(g,owner,c,units) {
     } else if (allied(target.owner,owner,g)) return '不能攻击己方或友军目标'
     const attackers=units.filter(e => e!==target && acceptsTarget(e,target,g) &&
       (!building(e) || distance2(e,target)<=sq(rangeTo(g,e,target))))
-    if (!attackers.length) return '所选部队无法攻击该目标'
+    if (!attackers.length) return target.type==='wall'&&units.some(e=>DEFS[e.type].infantry)
+      ? '步兵无法攻击围墙 · 请调动坦克或火炮' : '所选部队无法攻击该目标'
     for (const e of attackers) assign(s,e,'attack',target,target.id)
     return true
   }
@@ -1612,6 +1618,7 @@ function removeDead(g) {
       s.orders.delete(id)
       g.players[e.owner].stats.lost++
     }
+    if(e.type==='wall')s.walls?.delete(e)
     s.entities.delete(e.id)
     s.orders.delete(e.id)
     if (building(e)) {
@@ -1673,13 +1680,46 @@ function repair(g,e,p,order,dt) {
   }
 }
 
+// A failed search visits an entire connected region. A column pressing
+// the same closed perimeter can reuse that proof until the map changes,
+// routing to the closest reachable tile instead of repeating a map flood.
+function columnPath(s,from,to){
+  const region=s.frontier
+  if(region?.revision===s.revision&&region.open[from]&&!region.open[to]){
+    const N=s.size,tx=to%N,ty=Math.floor(to/N)
+    const fx=from%N,fy=Math.floor(from/N)
+    let nearest=from,best=Infinity,tie=Infinity
+    for(const i of region.edge){
+      const x=i%N,y=Math.floor(i/N),dx=Math.abs(tx-x),dy=Math.abs(ty-y)
+      const d=10*Math.max(dx,dy)+4*Math.min(dx,dy)
+      // An equal approach on the far side must not turn a column around.
+      if(d<best||d===best&&sq(x-fx)+sq(y-fy)<tie){
+        best=d;tie=sq(x-fx)+sq(y-fy);nearest=i
+      }
+    }
+    return findPath(s,from,nearest,s.blocked)
+  }
+  const path=findPath(s,from,to,s.blocked)
+  if(from!==to && path[0]!==to && !s.blocked[from]){
+    const open=new Uint8Array(s.closed.length),edge=[]
+    for(let i=0;i<open.length;i++)if(s.closed[i]===s.search){
+      open[i]=1
+      if(s.blocked[i-1]||s.blocked[i+1]||s.blocked[i-s.size]||s.blocked[i+s.size])edge.push(i)
+    }
+    s.frontier={revision:s.revision,open,edge}
+  }
+  return path
+}
+
 // Route to a specific open point. Pursuit and mining may retarget while moving.
 function navigate(g,e,o,dest,dt) {
   const s=runtime.get(g), d=defFor(g,e.owner,e.type)
   const at=tile(g,e.x,e.y), to=tile(g,dest.x,dest.y)
   const blocked=movementGrid(s,d)
   if (blocked && (o.to!==to || o.revision!==s.revision)) {
-    o.path = findPath(s,at,to,blocked)
+    const column=s.walls?.size&&g.bots[e.owner]&&blocked===s.blocked&&!d.utility&&
+      (e.order==='attackMove'||e.order==='attack'||e.order==='move')
+    o.path = column?columnPath(s,at,to):findPath(s,at,to,blocked)
     o.to = to
     o.revision = s.revision
   }
@@ -1897,18 +1937,18 @@ function acquire(g,e,o,moving=false) {
   const pursue=!moving && !building(e) && !d.utility && e.order!=='stop'
   const previous=s.entities.get(o.focus)
   const canFollow=a=>pursue && (e.order!=='guard' || distance2(o.home,a)<=maxSight || o.revengeUntil>g.time && a.id===o.aggressor)
-  if (o.scan>g.time && (!previous || (living(previous) && (!d.torpedoes||torpedoLine(g,e,previous)) && detected(g,e.owner,previous) && distance2(e,previous)<=maxSight &&
+  if (o.scan>g.time && (!previous || (previous.type!=='wall' && living(previous) && (!d.torpedoes||torpedoLine(g,e,previous)) && detected(g,e.owner,previous) && distance2(e,previous)<=maxSight &&
       (distance2(e,previous)<=sq(rangeTo(g,e,previous)) || canFollow(previous))))) return previous
   o.scan=g.time+.15
-  let best=Infinity, chosen
+  let best=Infinity, chosen, covered
   for (const a of g.entities) {
-    if (allied(a.owner,e.owner,g) || !living(a) || !acceptsTarget(e,a)) continue
+    if (a.type==='wall' || allied(a.owner,e.owner,g) || !living(a) || !acceptsTarget(e,a)) continue
     const dist=distance2(e,a)
     if (dist>maxSight||!detected(g,e.owner,a)||d.torpedoes&&!torpedoLine(g,e,a)) continue
     const inRange=dist<=sq(rangeTo(g,e,a))
     if (!inRange && !canFollow(a)) continue
     const target=DEFS[a.type]
-    const rank=(inRange ? 0 : 300)+(a.type==='wall' ? 170 : target.range && !target.utility ? 0 : 45)
+    const rank=(inRange ? 0 : 300)+(target.range && !target.utility ? 0 : 45)
     const preferred=(d.vsAir>1 && target.flying) || (d.vsInfantry>1 && target.infantry) ||
       (d.vsArmor>1 && target.producer==='factory')
     const returnFire=o.aggressor===a.id && o.revengeUntil>g.time
@@ -1922,13 +1962,49 @@ function acquire(g,e,o,moving=false) {
     const bonus=(priority?.get(a.id)??0)+(covering?(isTank(a.type)?100:40):0)
     if (d.suicide && bonus<0) continue
     const score=rank+dist*.15-bonus-(o.focus===a.id ? 5 : 0)-(ideal?135:preferred?35:0)-(returnFire?(specialist?24:120):0)
-    if (score<best) { chosen=a; best=score }
+    // A visible, clear shot takes priority over firing into cover. Direct
+    // infantry weapons cannot open a breach, even when returning fire.
+    const blocked=inRange && !!blockingWall(g,e,a)
+    if (blocked && d.infantry) continue
+    if (!chosen || (covered && !blocked) || (covered===blocked && score<best)) {
+      chosen=a; best=score; covered=blocked
+    }
   }
   o.focus=chosen?.id
   return chosen
 }
 
-function hit(g,e,target,multiplier) {
+// Air strikes, arcing shells and guided missiles fly above ground cover.
+// A shared chassis can have a completely different weapon in the other army.
+function overWalls(d){
+  return d.clearsWalls || d.flying || d.wing || d.torpedoes || d.suicide
+}
+
+// Clip the ray against each 1x1 hostile section and pick the earliest entry,
+// not the first segment built. The touch cursor also runs on LAN snapshots
+// without a runtime index. Friendly walls never intercept outgoing fire.
+export function blockingWall(g,e,target){
+  const state=runtime.get(g)
+  if(state ? !state.walls?.size : !g.entities?.length)return null
+  const d=defFor(g,e.owner,e.type)
+  if(!d?.range || DEFS[target.type]?.flying || overWalls(d))return null
+  const dx=target.x-e.x,dy=target.y-e.y
+  const hx=Math.sign(dx)*.5,hy=Math.sign(dy)*.5
+  const left=Math.min(e.x,target.x)-.5,right=Math.max(e.x,target.x)+.5
+  const top=Math.min(e.y,target.y)-.5,bottom=Math.max(e.y,target.y)+.5
+  let first=null,limit=1
+  for(const w of state?.walls??g.entities){
+    if(w.type!=='wall'||w.id===target.id||w.x<left||w.x>right||w.y<top||w.y>bottom||!living(w)||allied(e.owner,w.owner,g))continue
+    const x=w.x-e.x,y=w.y-e.y
+    const enter=Math.max(0,dx?(x-hx)/dx:0,dy?(y-hy)/dy:0)
+    const leave=Math.min(1,dx?(x+hx)/dx:1,dy?(y+hy)/dy:1)
+    if(enter<=leave && leave>0 && enter<limit){ first=w;limit=enter }
+  }
+  return first
+}
+
+function hit(g,e,target,multiplier,direct=false) {
+  if (!direct && blockingWall(g,e,target)) return
   const d=defFor(g,e.owner,e.type), t=DEFS[target.type]
   let amount=d.damage*multiplier*rankFactor(e)
   if (t.flying) amount*=d.vsAir??1
@@ -1943,13 +2019,16 @@ function hit(g,e,target,multiplier) {
 }
 
 function damage(g,owner,target,amount,source) {
+  // Piercing rounds, flame cones and splash must respect the infantry rule too.
+  if(target.type==='wall'&&source&&DEFS[source.type]?.infantry)return
   const friendly=allied(owner,target.owner,g)
   const loss=Math.min(target.hp,Math.round(amount/rankFactor(target)))
   if(loss<=0)return
   const s=runtime.get(g)
-  s.losses.set(target,{value:(s.losses.get(target)?.value||0)+loss,cause:s.cause})
+  const previous=s.losses.get(target)
+  s.losses.set(target,{value:(previous?.value||0)+loss,cause:s.cause})
   // Combine volleys against the same building before dispatching help.
-  if (!friendly && source && building(target)) {
+  if (!friendly && source && target.type!=='wall' && building(target)) {
     if (!s.alarms.has(target)) s.alarms.set(target,new Set())
     s.alarms.get(target).add(source)
   }
@@ -2071,7 +2150,7 @@ function detonate(g,e){
   for(const u of g.entities){
     if(!living(u)||DEFS[u.type].flying)continue
     const r=chargeDistance(e,u)
-    if(r<=d.splash)damage(g,e.owner,u,d.damage*(1-.75*r/d.splash))
+    if(r<=d.splash&&!(u.type==='wall'&&d.infantry))damage(g,e.owner,u,d.damage*(1-.75*r/d.splash))
   }
 }
 
@@ -2131,6 +2210,13 @@ function attack(g,e,o,target,dt) {
     e.moving=false
   }
   if (e.disabledUntil>g.time) return
+  // Intercept before emitting the shot. Aim, hit position, damage and LAN
+  // replays now agree. Keep the actual order so a gap restores fire at once.
+  const blockedBy=blockingWall(g,e,target)
+  if (blockedBy) {
+    if (g.bots?.[e.owner] || d.infantry) return aiFlank(g,e,o,target,dt,blockedBy)
+    target=blockedBy
+  }
   e.turretAngle=Math.atan2(target.y-e.y,target.x-e.x)
   if (d.infantry || d.flying) e.angle=e.turretAngle
   if (o.cooldown>1e-6 || e.beamReady>g.time+1e-6) return
@@ -2155,7 +2241,10 @@ function impact(g,shot) {
     return
   }
   if(target.order==='embarked')return
-  if (living(target)) hit(g,e,target,shot.multiplier??1)
+  if (living(target)) hit(g,e,target,shot.multiplier??1,true)
+  // An intercepted round is spent at the wall. Neither a second barrel's
+  // splash nor a beam's piercing continuation can leak into the compound.
+  if(target.type==='wall' && !overWalls(d))return
   if(d.radiation){
     const near=g.radiation.find(f=>f.owner===e.owner && distance2(f,shot)<1)
     if(near)near.until=g.time+5
@@ -2168,9 +2257,9 @@ function impact(g,shot) {
     for (let n=1;n<=d.chain;n++) {
       let next, nearest=sq(d.jumpRange??4)
       for (const a of g.entities) {
-        if (struck.has(a) || !living(a) || allied(a.owner,e.owner,g) || DEFS[a.type].flying) continue
+        if (a.type==='wall' || struck.has(a) || !living(a) || allied(a.owner,e.owner,g) || DEFS[a.type].flying) continue
         const dist=distance2(previous,a)
-        if (dist<=nearest && spottedBy(g,e.owner,a)) { next=a; nearest=dist }
+        if (dist<=nearest && spottedBy(g,e.owner,a) && !blockingWall(g,e,a)) { next=a; nearest=dist }
       }
       if (!next) break
       struck.add(next)
@@ -2316,6 +2405,27 @@ function act(g,e,dt) {
     o.aid=null
     o.scan=0
   }
+  // Some side entrances require briefly leaving weapon range. Don't
+  // reverse towards the centre of the wall as soon as range is lost.
+  const flank=o.flank
+  if(flank?.site&&flank.revision===s.revision){
+    const target=s.entities.get(flank.target)
+    if(!target||!living(target)||!spottedBy(g,e.owner,target)||tile(g,target.x,target.y)!==flank.cell||
+       distance2(target,flank.site)>sq(rangeTo(g,e,target)))delete o.flank
+    else if(!inReach(g,e,target,d)&&(e.order==='attack'||!clearTarget(g,e,d))){
+      navigate(g,e,o,flank.site,dt)
+      return
+    }
+  }
+  // A temporary firing opportunity, never a new movement or focus order.
+  // Real weapons keep their reload times. A gate coming down or a new
+  // reachable target immediately releases the gun back to its normal role.
+  const opening=o.opening
+  if(opening&&opening.until>g.time&&opening.revision===s.revision&&opening.to===o.to&&o.cooldown<=1e-6){
+    const wall=s.entities.get(opening.wall)
+    if(wall&&living(wall)&&inReach(g,e,wall,d)&&!clearTarget(g,e,d))
+      return attack(g,e,o,wall,dt)
+  }
   if(e.order==='board'||e.order==='loading'||e.order==='unload')return ferryOrders(g,s,e,o,dt)
   if(e.order==='engineer')return engineerOrder(g,s,e,o,dt)
   if(e.order==='escort'){
@@ -2358,7 +2468,7 @@ function act(g,e,dt) {
       return
     }
     // A beaching transport can invalidate an otherwise valid focus order.
-    if (d.torpedoes && !acceptsTarget(e,target,g)) return assign(s,e,'guard')
+    if (!acceptsTarget(e,target,g)) return assign(s,e,'guard')
     e.goal={x:target.x,y:target.y}
     return attack(g,e,o,target,dt)
   }
@@ -3237,6 +3347,121 @@ function aiStrategic(g,s,fleet,spotted,own,policy) {
   }
 }
 
+// Try a firing angle before asking for a breach. The nearest clear cell
+// may be inside a sealed compound. One failed path identifies the entire
+// accessible exterior, including for the next vehicle in the column.
+function firingSite(g,e,target){
+  const s=runtime.get(g),from=tile(g,e.x,e.y),r=rangeTo(g,e,target)
+  if(s.blocked[from])return null
+  for(let pass=0;pass<2;pass++){
+    const open=s.frontier?.revision===s.revision&&s.frontier.open[from]?s.frontier.open:null
+    let site=null,best=Infinity
+    for(let x=Math.max(0,Math.floor(target.x-r));x<g.size&&x+.5<=target.x+r;x++){
+      for(let y=Math.max(0,Math.floor(target.y-r));y<g.size&&y+.5<=target.y+r;y++){
+        const i=x+y*g.size
+        if(s.blocked[i]||open&&!open[i])continue
+        const point=cell(g,i),dist=distance2(e,point)
+        if(dist>=best||distance2(point,target)>sq(r))continue
+        if(blockingWall(g,{...point,owner:e.owner,type:e.type},target))continue
+        site=point;best=dist
+      }
+    }
+    if(!site||open)return site
+    const to=tile(g,site.x,site.y)
+    if(from===to||columnPath(s,from,to)[0]===to)return site
+  }
+  return null
+}
+
+// A focus order stays intact even when the only option is to wait for
+// armour. Never hijack a waypoint, move a sentry, or move twice on a tick.
+function aiFlank(g,e,o,target,dt,blockedBy){
+  const s=runtime.get(g),d=defFor(g,e.owner,e.type)
+  if(e.moving||building(e)||d.utility||movementGrid(s,d)!==s.blocked||o.aid||
+     !target.type||(e.order!=='attack'&&e.order!=='attackMove'))return
+  const cellId=tile(g,target.x,target.y)
+  let f=o.flank
+  if(!f||f.revision!==s.revision||f.target!==target.id||f.cell!==cellId||
+      f.site&&distance2(e,f.site)<.001){
+    f=o.flank={target:target.id,cell:cellId,revision:s.revision,site:firingSite(g,e,target)}
+  }
+  f.wall=blockedBy.id
+  f.time=g.time
+  if(f.site)navigate(g,e,o,f.site,dt)
+}
+
+function clearTarget(g,e,d){
+  return g.entities.some(t=>t.type!=='wall'&&living(t)&&!allied(t.owner,e.owner,g)&&
+    acceptsTarget(e,t,g)&&inReach(g,e,t,d)&&spottedBy(g,e.owner,t)&&!blockingWall(g,e,t))
+}
+
+// Only stalled assaults can request a breach. Normal A* already tried
+// every open detour. Reuse its walkability rules; only a confirmed enemy
+// wall can be considered for a cut. No speculative path is walked.
+function planOpening(g,ai,spotted,troops){
+  const walls=spotted.filter(e=>e.type==='wall')
+  if(!walls.length)return
+  const s=runtime.get(g)
+  const guns=[],released=[],screens=[]
+  for(const e of troops){
+    const d=DEFS[e.type]
+    if(d.flying||e.moving||e.disabledUntil>g.time)continue
+    if(e.order!=='attackMove'&&e.order!=='move'&&e.order!=='attack')continue
+    const o=s.orders.get(e.id)
+    const f=o.flank
+    const screen=f&&!f.site&&f.revision===s.revision&&g.time-f.time<.2&&
+      spotted.some(t=>t.id===f.target)&&walls.find(w=>w.id===f.wall)
+    if(o.aid||!screen&&(o.revision!==s.revision||o.path?.length!==0||o.to===tile(g,e.x,e.y)))continue
+    const sight=sq(sightFor(g,e))
+    if(!walls.some(w=>distance2(e,w)<=sight))continue
+    // The original objective may have fallen to artillery or aircraft.
+    // Don't waste shots breaching an already empty compound.
+    if(e.order==='attackMove'&&ai.lastWave?.includes(e.id)&&visible(g,ai.owner,e.goal.x,e.goal.y)&&
+       (!g.control||distance2(e.goal,g.beacon)>sq(6))&&
+       !spotted.some(t=>t.type!=='wall'&&distance2(t,e.goal)<=sq(6))){
+      released.push(e.id)
+    }else if(!d.infantry&&!d.suicide&&!clearTarget(g,e,d)){
+      if(screen)screens.push(screen)
+      guns.push(e)
+    }
+  }
+  if(released.length){
+    const next=[...ai.contacts.values()].find(t=>!DEFENSE.includes(t.type))
+    command(g,ai.owner,next?{kind:'attackMove',ids:released,x:next.x,y:next.y}:{kind:'guard',ids:released})
+  }
+  if(!guns.length)return
+  // One search per commander at most. Reuse a proven opening while the
+  // same front is pinned; rotate past a dead end such as a destroyed bridge.
+  const last=ai.opening
+  let wall=last&&s.entities.get(last.wall)
+  const pinned=wall&&guns.find(e=>s.orders.get(e.id).to===last.to&&inReach(g,e,wall,DEFS[e.type]))
+  if(screens.length){
+    wall=screens.find(w=>w.id===last?.wall)??screens[0]
+    ai.opening={wall:wall.id,revision:s.revision}
+  }else if(!pinned||last.revision!==s.revision){
+    const lead=pinned||guns[(ai.probe??0)%guns.length],goal=s.orders.get(lead.id).to
+    ai.probe=(ai.probe??0)+1
+    // A thinner wall seen by a distant scout is not a firing opportunity
+    // for this column. Keep the speculative cuts local to the lead vehicle.
+    const radius=sq(sightFor(g,lead))
+    const cuts=new Map(walls.filter(w=>distance2(w,lead)<=radius).map(w=>[tile(g,w.x,w.y),w]))
+    const path=findPath(s,tile(g,lead.x,lead.y),goal,s.blocked,cuts)
+    if(path[0]!==goal)return
+    wall=cuts.get(path.findLast(i=>cuts.has(i)))
+    if(!wall||!inReach(g,lead,wall,DEFS[lead.type]))return
+    ai.opening={wall:wall.id,to:goal,revision:s.revision}
+  }
+  // Even a deliberate breach must hit the front face of a double wall.
+  const centre={x:wall.x,y:wall.y}
+  const ready=guns.filter(e=>inReach(g,e,wall,DEFS[e.type])&&
+      (overWalls(defFor(g,e.owner,e.type))||blockingWall(g,e,centre)===wall))
+    .sort((a,b)=>DEFS[b.type].damage-DEFS[a.type].damage||a.id-b.id)
+  for(const gun of ready.slice(0,2)){
+    const o=s.orders.get(gun.id)
+    o.opening={wall:wall.id,to:o.to,revision:s.revision,until:ai.aiTick}
+  }
+}
+
 // Only restore public crossings close to a route to the relay or enemy
 // starting position. Pay for a single engineer after ordinary purchases.
 function aiBridgeRepair(g,s,own,spotted,goal,reserve,policy){
@@ -3475,6 +3700,7 @@ function aiThink(g,s) {
       if(pos.type&&!DEFENSE.includes(pos.type))s.breakthrough=g.time
     }
   }
+  planOpening(g,s,spotted,troops)
   aiStrategic(g,s,fleet,spotted,own,policy)
   if(!engaged&&(!threat||s.encircle))aiPursuit(g,s,spotted,troops,policy)
   // Do not leave every reserve parked beside the headquarters under nuclear
@@ -3576,10 +3802,10 @@ function aiThink(g,s) {
 export function saveSimulation(g){
   const state=runtime.get(g)
   if(!state||g.winner!==null)throw Error('只能保存进行中的单人战局')
-  const {map,seen,closed,cost,prev,search,scans,...persistent}=state
+  const {map,seen,closed,cost,prev,search,scans,walls,frontier,...persistent}=state
   return {game:g,state:persistent}
 }
-export function resumeSimulation({game:g,state:s,view}){
+export function resumeSimulation({game:g,state:s,view,version}){
   if(!s||g.winner!==null||sizeFor(g.seed)!==g.size||!Array.isArray(g.entities)||
     !(s.orders instanceof Map)||!(s.entities instanceof Map)||s.size!==g.size||
     g.entities.some(e=>s.entities.get(e.id)!==e||!s.orders.has(e.id)||!DEFS[e.type]))throw Error('存档数据不完整')
@@ -3587,6 +3813,11 @@ export function resumeSimulation({game:g,state:s,view}){
   Object.assign(s,{map:terrainMap(g).slice(),seen:new Uint32Array(n),closed:new Uint32Array(n),
     cost:new Uint32Array(n),prev:new Int16Array(n),search:0})
   // IndexedDB preserves typed arrays and Maps but not user-defined prototypes.
+  // Older matches used double wall HP. Preserve the fraction still standing.
+  s.walls=new Set(g.entities.filter(e=>e.type==='wall'))
+  if(['16.0','17.0','18.0'].includes(version)){
+    for(const wall of s.walls)wall.hp=Math.ceil(wall.hp/2)
+  }
   const legacy=!s.charts
   for(const [team,chart] of s.charts??[])s.charts.set(team,Object.assign(new Grid(g.size),chart))
   runtime.set(g,s)

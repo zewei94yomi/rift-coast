@@ -1,9 +1,10 @@
-import {DEFS,allied,defFor,maxHp,seats,acceptsTarget} from './sim.js'
+import {DEFS,allied,defFor,maxHp,seats,acceptsTarget,blockingWall} from './sim.js'
 
 const glyphs={
   attack:'<circle cx="16" cy="16" r="9"/><path d="M16 2v9m0 10v9M2 16h9m10 0h9"/>',
   siege:'<path d="M12 5H5v7m15-7h7v7M5 20v7h7m8 0h7v-7M11 11l10 10m-10 0 10-10"/>',
   antiAir:'<path d="M3 24l13-18 13 18-13-6zM16 17v10"/>',
+  cover:'<path d="M5 13h22v14H5zM5 20h22m-11-7v7m-6 0v7m12-7v7M16 2v7m-4-4 4 4 4-4"/>',
   blocked:'<circle cx="16" cy="16" r="11"/><path d="M8 8l16 16"/>',
   repair:'<path d="M13 4h6v9h9v6h-9v9h-6v-9H4v-6h9z"/>',
   embark:'<path d="M16 2v19m-7-7 7 7 7-7M5 20v7h22v-7"/>',
@@ -11,7 +12,7 @@ const glyphs={
   friend:'<path d="M5 13V6h7m8 0h7v7M5 19v7h7m8 0h7v-7"/><circle cx="16" cy="16" r="2"/>',
   move:'<path d="M8 17l8-8 8 8m-16 7 8-8 8 8"/>'
 }
-const tints={attack:'#ff785d',siege:'#ffad59',antiAir:'#ff9770',blocked:'#e1e6df',repair:'#7dffc3',embark:'#8adfff',mine:'#ffd765',friend:'#7ddcff',move:'#9ff2ad'}
+const tints={attack:'#ff785d',siege:'#ffad59',antiAir:'#ff9770',cover:'#ffd175',blocked:'#e1e6df',repair:'#7dffc3',embark:'#8adfff',mine:'#ffd765',friend:'#7ddcff',move:'#9ff2ad'}
 const cursors={}
 for(const [k,shape] of Object.entries(glyphs)){
   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" stroke-linejoin="round" stroke-linecap="round" fill="none"><g stroke="#071217" stroke-width="4">${shape}</g><g stroke="${tints[k]}" stroke-width="2">${shape}</g></svg>`
@@ -26,7 +27,23 @@ export function contextFor(b,p,touch){
   if(e){
     const d=defFor(g,e.owner,e.type),friendly=allied(e.owner,who,g)
     if(!friendly||ctrl&&units.some(u=>u.id!==e.id)){
-      if(!units.some(u=>u.id!==e.id&&acceptsTarget(u,e,g)))return ['blocked','无法攻击 · '+d.name]
+      // Use the simulation position, not the interpolated sprite. An unseen
+      // section must never be disclosed by the cursor, even in a LAN game.
+      const walls=!friendly&&!d.flying&&w.alive?.some(v=>v.type==='wall')
+      const target=walls?w.alive.find(v=>v.id===e.id)??e:e
+      let clear=false,barrier,breach=false
+      for(const u of units){
+        if(u.id===e.id||!acceptsTarget(u,target,g))continue
+        const wall=walls&&blockingWall(g,u,target)
+        if(!wall||!w.alive?.some(v=>v.id===wall.id))clear=true
+        else if(!barrier||!breach&&!DEFS[u.type].infantry){
+          barrier={id:wall.id,source:u.id,target:e.id,x:wall.x,y:wall.y}
+          breach=!DEFS[u.type].infantry
+        }
+        if(clear&&(!walls||barrier))break
+      }
+      if(barrier)return ['cover',(clear?'部分火力受阻':breach?'直射先击墙':'步兵需绕墙')+' · '+d.name,barrier]
+      if(!clear)return ['blocked',e.type==='wall'&&units.some(u=>DEFS[u.type].infantry)?'步兵无法攻击围墙':'无法攻击 · '+d.name]
       return [d.flying?'antiAir':d.kind==='building'?'siege':'attack',friendly?'Ctrl + 右键 · 强攻'+(e.owner===who?'己方':'队友')+d.name:(d.flying?'拦截':d.kind==='building'?'攻坚':'攻击')+' · '+d.name]
     }
     if(repair&&d.kind==='building'&&e.hp<maxHp(g,e))return ['repair','抢修 · '+d.name]
@@ -49,11 +66,12 @@ export function contextFor(b,p,touch){
 export function contact(b,p,touch=false){
   const el=document.getElementById('contact'),w=b.world
   if(!p||!b.selected.size||b.place||b.mode&&!['attackMove','demolish'].includes(b.mode)||b.drag&&!touch){
-    if(!b.touchUntil||performance.now()>b.touchUntil||p)el.hidden=true
+    if(!b.touchUntil||performance.now()>b.touchUntil||p){el.hidden=true;b.fireBarrier=null}
     if(w.canvas.style.cursor){w.canvas.style.cursor='';delete w.canvas.dataset.cursor}
     return
   }
-  const [kind,text]=contextFor(b,p,touch)
+  const [kind,text,barrier]=contextFor(b,p,touch)
+  b.fireBarrier=barrier
   if(!touch&&(w.canvas.dataset.cursor!==kind||!w.canvas.style.cursor)){
     w.canvas.dataset.cursor=kind
     w.canvas.style.cursor=cursors[kind]
@@ -67,8 +85,17 @@ export function contact(b,p,touch=false){
     el.style.color=tints[kind]
   }
   el.hidden=false
-  const x=Math.max(3,Math.min(w.w-el.offsetWidth-3,p.x-el.offsetWidth/2))
-  const y=p.y<(touch?100:62)?p.y+(touch?44:26):p.y-(touch?73:50)
+  const width=el.offsetWidth
+  const x=Math.max(3,Math.min(w.w-width-3,p.x-width/2))
+  const above=p.y-(touch?73:50),below=p.y+(touch?44:26)
+  let y=p.y<(touch?100:62)?below:above
+  if(barrier){
+    const at=w.to(barrier),height=el.offsetHeight
+    if(at.x>=x-44*w.zoom&&at.x<=x+width+44*w.zoom&&at.y>=y-4*w.zoom&&at.y<=y+height+42*w.zoom){
+      const other=y===above?below:above
+      if(other>3&&other+height<w.h-42)y=other
+    }
+  }
   el.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px)'
   if(touch)b.touchUntil=performance.now()+780
 }
