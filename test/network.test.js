@@ -533,3 +533,31 @@ test('network cancel tickets survive position changes and reject duplicate or ma
   assert.equal(queue()[0].id,c.id);
   assert.deepEqual(guest.game.players[0],{});
 });
+
+test('LAN restores the mineral report and executes waypoints, escort and undo with the same rules as local play',async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  await match(host,guest)
+  const own=type=>host.game.entities.find(e=>e.owner===0&&e.type===type)
+  const tank=own('tank'),scout=own('scout')
+  const order=async (kind,fields={})=>assert.equal(await host.send({kind,ids:[tank.id],...fields}),true)
+  const first=host.game.ores,initial=first.map(o=>o.amount)
+  await order('move',{x:26.5,y:56.5})
+  await order('move',{x:31.5,y:56.5,append:true})
+  await until(()=>own('tank').route?.length===1,'waypoint missing')
+  await order('undoPoint')
+  await until(()=>!own('tank').route?.length,'queued route not undone')
+  await order('escort',{target:scout.id})
+  await until(()=>own('tank').following===scout.id,'lost escort order')
+  await until(()=>host.game.ores.some((o,i)=>o.amount!==initial[i]),'no visible ore updates',8000)
+  assert.deepEqual(first.map(o=>o.amount),initial)
+  const before=host.game.ores.map(o=>o.amount)
+  const count=host.frames.length
+  host.stream.abort()
+  await until(()=>host.statuses.includes('已重新连接')&&host.frames.length>count,'stream reconnect lost the ore baseline')
+  assert.equal(host.game.ores.length,before.length)
+  assert.ok(host.game.ores.some((o,i)=>o.amount!==initial[i]))
+  assert.equal(own('tank').following,scout.id)
+  await order('stop')
+  await until(()=>own('tank').order==='stop','escort did not stop')
+})

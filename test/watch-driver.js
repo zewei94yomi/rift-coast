@@ -6,6 +6,9 @@ export function operateWatch(g,command,DEFS){
   const send=(team,point)=>{
     if(team.length)command(g,0,{kind:'attackMove',ids:team.map(u=>u.id),x:point.x,y:point.y})
   }
+  if(m.rearAlarm?.guards&&g.time<m.rearAlarm.due+65){
+    units=units.filter(e=>!m.rearAlarm.guards.includes(e.id))
+  }
   if(m.beach){
     // There is no road onto the Dnieper bridgehead. Keep two ferries
     // rotating between the real barracks and a clear landing site.
@@ -33,7 +36,7 @@ export function operateWatch(g,command,DEFS){
   const rear=['moscow','alamein','stalingrad'].includes(m.id)?m.hq:
     m.id==='ardennes'?m.depot:m.id==='kursk'?m.depots[0]:m.id==='dunkirk'?m.port:m.id==='britain'?m.stations[0]:null
   const protectDepot=m.id==='ardennes'&&o.kind==='armor'
-  if(rear&&units.length>(protectDepot?6:13)&&!(m.id==='dunkirk'&&o.kind==='pair')){
+  if(rear&&!(m.id==='alamein'&&o.kind==='pair')&&units.length>(protectDepot?6:13)&&!(m.id==='dunkirk'&&o.kind==='pair')){
     const base=g.entities.find(e=>e.id===rear)||g.entities.find(e=>e.id===m.hq)
     if(base.hp<DEFS[base.type].hp&&!base.repairing)command(g,0,{kind:'repair',ids:[base.id]})
     const sorted=units.slice().sort((a,b)=>Math.hypot(a.x-base.x,a.y-base.y)-Math.hypot(b.x-base.x,b.y-base.y))
@@ -62,7 +65,14 @@ export function operateWatch(g,command,DEFS){
     }
   }
   const pair=o.plan==='race'&&m.id==='ardennes'&&!o.done.length?o.sites:o.kind==='pair'||o.recovery==='wire'||o.recovery==='convoy'?o.sites:o.rear&&o.index===o.sites.length-1?[o.sites.at(-1),o.rear]:null
-  if(pair&&m.id==='dunkirk'){
+  if(pair&&m.id==='alamein'){
+    // Keep armor at its nearest post even when a casualty changes the
+    // order of the formation. Do not send both wings across the desert.
+    const relative=e=>Math.hypot(e.x-pair[0].x,e.y-pair[0].y)-Math.hypot(e.x-pair[1].x,e.y-pair[1].y)
+    const line=units.slice().sort((a,b)=>relative(a)-relative(b))
+    send(line.slice(0,Math.ceil(line.length/2)),pair[0])
+    send(line.slice(Math.ceil(line.length/2)),pair[1])
+  }else if(pair&&m.id==='dunkirk'){
     if(g.time-m.since<56){
       for(let i=0;i<2;i++)send(units.filter(e=>e.id%2===i),pair[i])
     }else{

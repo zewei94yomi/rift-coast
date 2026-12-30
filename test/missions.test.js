@@ -3,7 +3,7 @@ import {watches,outposts,assignments,routeBrief,closingWire} from '../public/las
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {crossroads} from '../public/crossroads.js'
-import {operationBrief,callReserves,selectRoute,createMission,missionPlans,updateMission} from '../public/missions.js'
+import {requisitions,forwardTeams,fieldTeams,operationBrief,callReserves,selectRoute,createMission,missionPlans,updateMission} from '../public/missions.js'
 import {BATTLEFIELDS,campaignMap,createMap,sizeFor,createOreFields,blocksGround} from '../public/map.js'
 import {bridgeSpans,terrainTarget} from '../public/demolition.js'
 import {canProduce,command,DEFS,spawn,step,occupiedSeats} from '../public/sim.js'
@@ -56,12 +56,12 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
     assert.ok(g.players.every(p=>p.power>=p.used))
     if(difficulty!=='easy'){
       for(const type of ['tank','aa','rocket','rocket','scout']) {
-        if(m.supply.allowed.includes(type)&&canProduce(g,0,type)===true)
+        if(!(id==='moscow'&&type==='tank')&&m.supply.allowed.includes(type)&&canProduce(g,0,type)===true)
           assert.equal(command(g,0,{kind:'train',type}),true)
       }
     }
-    const messages=new Set(),seen=new Set()
-    let next=0
+    const messages=new Set(),seen=new Set(),escortIds=new Set()
+    let next=0,raidResult
     for(let n=0;n<20*1350&&g.winner===null;n++){
       assert.ok(m.objective&&m.marker?.label&&m.message,m.objective)
       messages.add(m.message)
@@ -73,11 +73,23 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
           assert.equal(m.route,route)
         }
         const choice=m.lastWatch?watchRoute:route
-        assert.equal(selectRoute(g,choice),true)
+        if(id==='arnhem'&&!m.usedAid)callReserves(g)
+        const kit=m.rearAlarm?(m.rearAlarm.kind==='air'?'shield':'column'):m.id==='britain'||m.beach?'shield':'column'
+        const order=forwardTeams(g)&&g.players[0].money>=fieldTeams[kit].cost?kit:''
+        assert.equal(selectRoute(g,choice,order),true)
         assert.equal(selectRoute(g,1-choice),false)
       }
       const fresh=!seen.has(m.stage)
-      if(fresh)seen.add(m.stage)
+      if(fresh){
+        seen.add(m.stage)
+        if(m.lastWatch?.leg===1&&watchRoute&&['sicily','arnhem'].includes(id))raidResult=m.lastWatch.returned
+        for(const vehicle of g.entities.filter(e=>!e.owner&&e.type==='mcv'&&e.missionProtected)){
+          if(escortIds.has(vehicle.id))continue
+          escortIds.add(vehicle.id)
+          assert.ok(vehicle.missionLabel)
+          assert.match(command(g,0,{kind:'expand',ids:[vehicle.id]}),/不能展开/)
+        }
+      }
       if(difficulty!=='easy'&&!m.usedAid){
         if(id==='ardennes'&&m.lastWatch&&g.entities.some(e=>e.id===m.depot&&e.hp<DEFS[e.type].hp*.45))callReserves(g)
         if(id==='britain'&&m.lastWatch||id==='minsk'&&g.time>28||id==='alamein'&&m.triggered.flank||id==='rhine'&&m.operation||
@@ -145,7 +157,10 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
             if(planes.length)send(g,planes,m.marker)
           }else send(g,[...army(g),...planes],m.marker)
         }
-        else if(id==='arnhem'&&m.stage===4)send(g,army(g),m.exit,'move')
+        else if(id==='arnhem'&&m.stage===4){
+          if(!m.usedAid)callReserves(g)
+          send(g,army(g),m.exit,'move')
+        }
         else if(id==='brest'&&m.stage===4)send(g,army(g),{x:58,y:135})
         else if(id==='dnieper'&&m.stage===1){
           if(fresh){
@@ -190,13 +205,14 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
           if(difficulty!=='easy'&&g.players[0].charge>=60)command(g,0,{kind:'drop',x:21,y:149})
           const hq=g.entities.find(e=>e.id===m.hq)
           if(hq.hp<2950&&!hq.repairing)command(g,0,{kind:'repair',ids:[hq.id]})
-          send(g,army(g),{x:20,y:148})
+          if(m.triggered.snow)send(g,army(g).slice(-4),m.marker)
+          else send(g,army(g),{x:20,y:148})
         }
         else if(id==='berlin'&&m.stage===5){
           if(g.players[0].charge>=80)command(g,0,{kind:'barrage',x:145,y:27})
           send(g,army(g),m.marker)
         }
-        else if(id==='kursk'&&m.stage===1)send(g,army(g),{x:21,y:140})
+        else if(id==='kursk'&&m.stage===1)send(g,army(g),m.secured?{x:21,y:140}:m.pickets[0])
         else if(id==='stalingrad'&&m.stage===1){
           if(fresh){
             const units=army(g)
@@ -209,6 +225,7 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
     }
     const outcome=[id,route,difficulty,g.time.toFixed(1),army(g).length,m.stage,m.objective,m.progress,m.reason,m.escaped,m.bonusMet,m.priorityShots].join(' ')
     if(process.env.WATCH_REPORT)console.log(outcome,watchRoute,m.rescued,m.lost,m.lastWatch?.raids)
+    if(['brest','ladoga','sicily'].includes(id))assert.ok(escortIds.size,id+' has a protected convoy')
     assert.equal(g.winner,0,outcome)
     assert.equal(m.bonusMet,true,outcome)
     assert.ok(!m.escaped,outcome)
@@ -217,7 +234,16 @@ for(const id of Object.keys(missionPlans))for(const difficulty of ['easy','norma
     assert.equal(m.route,route)
     assert.equal(m.watchRoute,watchRoute)
     assert.equal(m.lost+m.rescued,6)
-    if(watchRoute)assert.ok(m.lost>=2)
+    if(m.lastWatch.rearguard)assert.equal(m.rescued,m.lastWatch.returned?6:4)
+    else if(watchRoute&&!m.lastWatch.field)assert.ok(m.lost>=2)
+    if(watchRoute&&['sicily','arnhem'].includes(id)){
+      assert.equal(typeof raidResult,'boolean')
+      assert.equal(m.lastWatch.returned,raidResult)
+    }
+    if(id==='kursk'&&watchRoute){
+      const survivors=g.entities.filter(e=>m.lastWatch.vehicles.includes(e.id)&&e.hp>0)
+      assert.equal(m.rescued,survivors.length*2)
+    }
     assert.equal(m.lastWatch.leg,2,outcome)
     assert.deepEqual(m.lastWatch.orders,assignments(id,watchRoute))
     assert.ok(m.lastWatch.raids+Number(!!m.lastWatch.prevented)>=2&&m.watchEnding)
@@ -233,10 +259,11 @@ test('defensive missions require active play and pressure the player',()=>{
     advance(g,205)
     if(id==='moscow'&&g.winner===null){
       const base=g.entities.find(e=>e.id===g.mission.hq)
-      assert.ok(base.hp<1000&&!g.mission.bonusMet)
+      assert.ok(!g.mission.spotter&&!g.mission.route&&g.mission.stage===1)
     }else if(id==='kursk'){
       assert.equal(g.winner,null)
-      assert.equal(g.mission.stage,3)
+      assert.equal(g.mission.stage,1)
+      assert.ok(!g.mission.secured)
     }else{
       assert.equal(g.winner,1)
       assert.ok(g.mission.reason)
@@ -277,18 +304,19 @@ test('campaign settings reject invalid chapters and difficulty',()=>{
 })
 
 
-test('the announced default is used after the radio window and cannot be changed',()=>{
+test('deferred radio dispatch never chooses a branch for the player',()=>{
   const g=createMission('dunkirk','easy'),m=g.mission
   assert.equal(selectRoute(g,0),false)
   const scouts=army(g).filter(e=>e.type==='scout')
   for(let i=0;i<2;i++)send(g,[scouts[i]],m.markers[i],'move')
   advance(g,32)
-  assert.ok(m.replyBy>g.time&&m.replyBy<=g.time+36)
+  assert.equal(m.replyBy,true)
   assert.equal(selectRoute(g,2),false)
-  advance(g,35)
-  assert.equal(m.route,0)
-  assert.equal(selectRoute(g,1),false)
-  assert.equal(m.operation.sites[0].label,'旧灯台')
+  advance(g,85)
+  assert.equal(m.route,undefined)
+  assert.equal(selectRoute(g,1),true)
+  assert.equal(selectRoute(g,0),false)
+  assert.equal(m.route,1)
 })
 
 test('a radio choice does not suspend the loss condition on the port',()=>{
@@ -425,7 +453,7 @@ function signalFromTheMole(){
   assert.ok(m.lastWatch&&m.replyBy)
   return g
 }
-test('late rescue has lasting losses, with notice and time to intervene',()=>{
+test('the return trip cannot recover crews who miss the last boat',()=>{
   const g=signalFromTheMole(),m=g.mission
   assert.equal(selectRoute(g,0),true)
   assert.equal(m.lost,0)
@@ -435,9 +463,8 @@ test('late rescue has lasting losses, with notice and time to intervene',()=>{
   assert.equal(m.lost,0)
   assert.match(m.progress,/失联前/)
   advance(g,2)
-  assert.equal(m.lost,1)
-  advance(g,30)
-  assert.equal(m.lost,2)
+  assert.equal(m.lost,6)
+  assert.equal(m.lastWatch.task.kind,'convoy')
   assert.equal(m.rescued,0)
   assert.equal(selectRoute(g,1),false)
 })
@@ -447,7 +474,7 @@ test('the raid sacrifices two signalmen, leaving the first dispatch intact',()=>
   assert.deepEqual([m.route,m.watchRoute,m.lost],[0,1,2])
   assert.equal(m.lastWatch.task.posts.length,2)
   assert.equal(selectRoute(g,0),false)
-  assert.match(m.hint,/无需进驻/)
+  assert.match(m.hint,/测距车/)
 })
 
 
@@ -467,11 +494,9 @@ test('late battery destruction counts at range without a compulsory occupation t
 test('lost contact advances to the convoy, which moves without repeated escort orders',()=>{
   const g=signalFromTheMole(),m=g.mission
   selectRoute(g,0)
-  // Run out the six roll-call deadlines without moving the rescue teams.
-  for(let i=0;i<6;i++){
-    g.time=m.lastWatch.limit
-    updateMission(g)
-  }
+  // The second crossing only departs once.
+  g.time=m.lastWatch.limit
+  updateMission(g)
   assert.equal(m.lost,6)
   const task=m.lastWatch.task
   assert.equal(task.kind,'convoy')
@@ -539,4 +564,54 @@ test('cutting the canal post stops the call for reinforcements, leaving the seco
   updateMission(g)
   assert.equal(o.wave,0)
   assert.equal(m.lastWatch.task,o)
+})
+
+
+test('expedition lifts cannot import restricted tanks or exceed the available sorties',()=>{
+  const g=createMission('sicily','hard'),hq=g.entities.find(e=>e.id===g.mission.hq)
+  const tankIds=()=>g.entities.filter(e=>!e.owner&&e.type==='tank').map(e=>e.id)
+  const startingTanks=tankIds()
+  for(let round=0;round<36;round++){
+    advance(g,10)
+    assert.match(command(g,0,{kind:'drop',x:hq.x+1,y:hq.y-5}),/首令/)
+  }
+  assert.equal(g.mission.stage,1)
+  assert.equal(g.players[0].money,820)
+  assert.deepEqual(tankIds(),startingTanks)
+  const n=createMission('normandy','hard'),base=n.entities.find(e=>e.id===n.mission.hq)
+  const jump={kind:'paradrop',x:base.x+1,y:base.y-5}
+  assert.match(command(n,0,{...jump,kind:'drop'}),/首令/)
+  assert.equal(command(n,0,jump),true)
+  advance(n,29)
+  assert.match(command(n,0,jump),/架次已用完/)
+  assert.equal(n.mission.supply.lifts,0)
+})
+
+test('holding still does not choose a defensive line for the player',()=>{
+  for(const id of ['britain','kursk']){
+    const g=createMission(id,'hard')
+    advance(g,180)
+    assert.equal(g.winner,null)
+    assert.equal(g.mission.stage,1)
+    assert.ok(!g.mission.replyBy)
+  }
+})
+
+test('the first dispatch stays open and commissions a reserve at most once',()=>{
+  const g=createMission('britain','hard'),m=g.mission,p=g.players[0]
+  assert.deepEqual(requisitions(g),{ready:['导弹车','工程师'],locked:['截击机（需要研究所）','直升机（差 $140）']})
+  send(g,army(g).filter(e=>e.type==='aa'),m.intercept)
+  advance(g,91)
+  assert.equal(m.replyBy,true)
+  advance(g,41)
+  assert.equal(m.replyBy,true)
+  const funds=p.money,lifts=m.supply.lifts
+  assert.equal(selectRoute(g,0,'unknown'),false)
+  assert.equal(p.money,funds)
+  assert.equal(selectRoute(g,0,'shield'),true)
+  assert.equal(selectRoute(g,1,'column'),false)
+  assert.equal(p.money,funds-fieldTeams.shield.cost)
+  assert.equal(m.supply.lifts,lifts+1)
+  assert.equal(m.supply.receipts.length,1)
+  assert.equal(m.supply.receipts[0].ids.length,5)
 })

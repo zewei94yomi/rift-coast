@@ -34,9 +34,18 @@ function mix(){
 export function updateAudio(){
   try {localStorage.setItem('rift.preferences',JSON.stringify({...settings,speedV9:true,edgeScrollV2:true}))} catch {}
   mix()
+  if(active)queueMusic()
+}
+let loadingMusic=false
+function queueMusic(){
+  if(!context||samples.battle||loadingMusic||!settings.music||settings.mute)return
+  loadingMusic=true
+  fetch('assets/battle.wav',{priority:'low'}).then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data))
+    .then(buffer=>{samples.battle=buffer;musicOn(active)}).catch(()=>{}).finally(()=>{loadingMusic=false})
 }
 export function musicOn(enabled){
   active=enabled
+  if(active&&!samples.battle)setTimeout(()=>{if(active)queueMusic()},1500)
   if(!enabled)stopWind()
   if(!enabled||!samples.battle){
     if(track){track.stop();track=null}
@@ -68,11 +77,10 @@ export function unlock(){
     filter.type='highpass';filter.frequency.value=215
     voice.connect(filter);filter.connect(master)
     mix()
-    for(const key of ['ops',...Object.keys(effects),'battle']){
+    for(const key of ['ops',...Object.keys(effects)]){
       const dir=['blast','battle'].includes(key)?'assets/':'assets/audio/'
-      fetch(dir+key+'.wav').then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)).then(sample=>{
+      fetch(dir+key+'.wav',{priority:'low'}).then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)).then(sample=>{
         samples[key]=sample
-        if(key==='battle')musicOn(active)
         if(transmission?.role===key)playLine(transmission)
       }).catch(()=>{})
     }
@@ -96,7 +104,7 @@ export function stopRadio(){
   mix()
 }
 function playLine(msg){
-  if(!samples[msg.role]||msg.source||performance.now()-msg.at>700)return
+  if(!samples[msg.role]||msg.source||performance.now()-msg.at>(msg.unit?1250:700))return
   const source=context.createBufferSource()
   source.buffer=samples[msg.role]
   source.playbackRate.value=msg.speed
@@ -110,9 +118,10 @@ function playLine(msg){
 }
 // Load only the selected speakers, with bounded audio memory on mobile.
 const loading=new Map(),cache=[]
+export function warmRole(faction,type){loadRole(faction+type)}
 function loadRole(role){
   if(!context||!role||samples[role]||loading.has(role)||settings.mute||!settings.voice)return
-  const get=fetch('assets/calls/'+role+'.wav').then(r=>{
+  const get=fetch('assets/calls/'+role+'.wav',{priority:'high'}).then(r=>{
     if(!r.ok)throw Error('voice unavailable')
     return r.arrayBuffer()
   }).then(b=>context.decodeAudioData(b)).then(buffer=>{

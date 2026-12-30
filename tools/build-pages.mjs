@@ -46,7 +46,7 @@ for(const role of Object.keys(recordings).sort()){
 
 const preload=Array.from(modules).map(m=>'<link rel="modulepreload" href="'+m+'">').join('\n  ')
 const megabytes=Math.ceil(files.reduce((sum,f)=>sum+f.size,0)/1000000)
-html=html.replace('<link rel="preload" href="assets/portraits.webp" as="image">',preload)
+html=html.replace('<link rel="preload" href="assets/portraits.webp" as="image">',preload+'\n  <link rel="preload" href="assets/portraits.webp" as="image" fetchpriority="high">')
   .replace('  <script src="assets/qrcode.js" defer></script>\n','')
   .replace('局域网联机','离线与联机')
   .replace('系统就绪','正在载入')

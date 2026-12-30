@@ -105,7 +105,7 @@ export class LanClient {
       try {
         const reader = await this.request('live', session, ctrl.signal);
         const decoder = new TextDecoder();
-        let buffer = '';
+        let buffer = '', ores;
         while (this.session === session) {
           const {value, done} = await reader.read();
           if (done) throw new Error('连接已断开');
@@ -128,7 +128,18 @@ export class LanClient {
               attempts = 0;
               this.updateRoom(msg.room);
             } else if (msg.game) {
-              this.onState(msg.game);
+              const frame=msg.game;
+              if(frame.ores)ores=frame.ores;
+              if(!ores)throw new Error('矿区情报需要重新同步');
+              if(frame.oreDelta){
+                const d=frame.oreDelta;
+                ores=ores.slice();
+                for(let i=0;i<d.length;i+=2)ores[d[i]]={...ores[d[i]],amount:d[i+1]};
+                delete frame.oreDelta;
+              }
+              frame.ores=ores;
+              frame.oreReport=true;
+              this.onState(frame);
             } else if (msg.ping) {
               this.request('ping', session).catch(() => ctrl.abort());
             }
@@ -194,10 +205,23 @@ export class LanClient {
     const session = this.session;
     if (!session || !this.info) return Promise.resolve(false);
     const round = this.info.round;
+    // Coalesce only contiguous unsent moves of the exact same group.
+    // Waypoints, other groups and all production requests form barriers.
+    const key=!cmd.append && ['move','stop'].includes(cmd.kind)&&Array.isArray(cmd.ids)
+      ? [...cmd.ids].sort((a,b)=>a-b).join(',') : '';
+    const tail=this.pendingMove;
+    if(key && tail?.key===key && tail.round===round && tail.session===session){
+      tail.cmd=cmd;
+      if(cmd.kind==='stop')this.pendingMove=null;
+      return this.orders;
+    }
+    const ticket={cmd,key,session,round};
+    this.pendingMove=key && cmd.kind==='move'?ticket:null;
     this.orders = this.orders.then(async () => {
+      if(this.pendingMove===ticket)this.pendingMove=null;
       if (session !== this.session || round !== this.info?.round) return false;
       try {
-        await this.request('order', {...session, round, cmd});
+        await this.request('order', {...session, round, cmd:ticket.cmd});
         return true;
       } catch (error) {
         if (session === this.session) this.onError(error.message);
@@ -208,7 +232,7 @@ export class LanClient {
   }
 
   clear() {
-    this.session = this.info = null;
+    this.session = this.info = this.pendingMove = null;
     this.stream?.abort();
     save(this.storage, null);
     this.orders = Promise.resolve();

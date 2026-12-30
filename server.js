@@ -8,7 +8,7 @@ import { stat, realpath } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Survey, observedEvent } from './public/vision.js';
+import { Survey, observedEvent, oreReport } from './public/vision.js';
 import { createGame, step, command, visible, allied, side, spottedBy } from './public/sim.js';
 import { RULES_VERSION } from './public/version.js';
 import { BATTLEFIELDS, maxPlayers, supportsFleet } from './public/map.js';
@@ -112,13 +112,13 @@ function validateOrder(input,size) {
       Number.isSafeInteger(index) && index>=0 && index<32 &&
       (itemId===undefined || Number.isSafeInteger(itemId) && itemId>0) && {kind, queue, index, itemId};
   }
-  if (!['place','move','attackMove','patrol','guard','attack','forceAttack','demolish','engineer','harvest','stop','rally','repair','sell','expand','load','unload'].includes(kind)) return false;
+  if (!['place','move','escort','undoPoint','attackMove','patrol','guard','attack','forceAttack','demolish','engineer','harvest','stop','rally','repair','sell','expand','load','unload'].includes(kind)) return false;
   if (kind !== 'place' && (!Array.isArray(ids) || !ids.length || ids.length > 512 ||
       !ids.every(id => Number.isSafeInteger(id) && id >= 0))) return false;
   if (['place','move','attackMove','patrol','rally','unload'].includes(kind) || x != null || y != null) {
     if (![x,y].every(n => Number.isFinite(n) && n >= -1 && n <= size+1)) return false;
   }
-  if ((target != null || kind==='load' || kind==='forceAttack') && !Number.isSafeInteger(target)) return false;
+  if ((target != null || kind==='escort' || kind==='load' || kind==='forceAttack') && !Number.isSafeInteger(target)) return false;
   if (kind==='place' && queue!==undefined) {
     if (!['build','defense'].includes(queue)) return false;
     return {kind,queue,x,y};
@@ -127,7 +127,7 @@ function validateOrder(input,size) {
     if (![x,y].every(n=>Number.isFinite(n) && n>=0 && n<size)) return false;
     return {kind,ids,x,y};
   }
-  return {kind, ids:kind === 'place' ? undefined : ids, x, y, target};
+  return {kind, ids:kind === 'place' ? undefined : ids, x, y, target, append:kind==='move'&&input.append===true};
 }
 
 function makePlayer() {
@@ -391,10 +391,12 @@ function teamView(room, owner) {
   const inSight = obj => friendly(obj) || visible(sensors,owner,obj.x,obj.y);
   const team = side(owner,g);
   if (!room.exploration.has(team)) room.exploration.set(team,new Survey(g.size));
-  room.exploration.get(team).reveal(sensors,owner);
+  const survey=room.exploration.get(team);
+  survey.reveal(sensors,owner);
+  survey.ores=oreReport(survey.ores,g.ores,o=>visible(sensors,owner,o.x,o.y));
   const entities=g.entities.filter(e=>spottedBy(sensors,owner,e));
   return {
-    entities,
+    entities,ores:survey.ores,
     flights:g.flights.filter(inSight),
     // Exposure timers and source IDs stay server-side. Terrain landmarks
     // themselves contain only public durability values used in pathfinding.
@@ -404,6 +406,22 @@ function teamView(room, owner) {
   };
 }
 
+// Keep an acknowledged stream baseline, never a room-wide previous frame.
+// A stalled seat skips frames, so deltas must refer to its own last write.
+const mineralFrames=new WeakMap();
+function minerals(stream,game,ores,restore){
+  const prev=mineralFrames.get(stream);
+  if(restore||prev?.game!==game||game.time-prev.at>=15||prev.values.length!==ores.length){
+    mineralFrames.set(stream,{game,at:game.time,values:ores.map(o=>o.amount)});
+    return {ores};
+  }
+  const changes=[];
+  for(let i=0;i<ores.length;i++)if(ores[i].amount!==prev.values[i]){
+    changes.push(i,ores[i].amount);
+    prev.values[i]=ores[i].amount;
+  }
+  return {ores:undefined,oreDelta:changes.length?changes:undefined};
+}
 const retrying = new WeakSet();
 function snapshot(room, index, views=new Map(), restoring=false) {
   const g = room.game;
@@ -430,7 +448,7 @@ function snapshot(room, index, views=new Map(), restoring=false) {
     allied(i,owner,g) ? {faction:p.faction, power:p.power, used:p.used} : {});
   const entities = view.entities.map(e=>{
     if (e.owner===owner) return e;
-    const {rally, goal, order, cargo, gems, cargoTypes, cargoIds, boarding, ...publicUnit} = e;
+    const {rally, goal, order, route, following, cargo, gems, cargoTypes, cargoIds, boarding, ...publicUnit} = e;
     return publicUnit;
   });
   const flights = view.flights.map(({target,ground,carrier,...flight})=>
@@ -438,7 +456,7 @@ function snapshot(room, index, views=new Map(), restoring=false) {
   const events = view.events.filter(e=>e.kind!=='deposit' || e.owner===owner);
   // Join a running match with the survey, never a list of old contacts.
   const exploration=restoring?Buffer.from(room.exploration.get(team).known.buffer).toString('base64'):undefined;
-  res.write(line({game:{...g, players, entities, events, exploration, flights, radiation:view.radiation, pings:view.pings}}));
+  res.write(line({game:{...g, ...minerals(res,g,view.ores,restoring), players, entities, events, exploration, flights, radiation:view.radiation, pings:view.pings}}));
 }
 
 function broadcast(room) {

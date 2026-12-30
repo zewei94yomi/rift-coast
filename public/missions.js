@@ -2,7 +2,7 @@
 // movement, landing craft, fog, damage and logistics use the skirmish rules.
 import {watches,outposts,assignments,routeBrief,closingWire} from './last-watch.js'
 import {crossroads} from './crossroads.js'
-import {isTank,spottedBy,createGame,command,spawn,step,updateBase,DEFS,maxHp} from './sim.js'
+import {canProduce,defFor,isTank,spottedBy,createGame,command,spawn,step,updateBase,DEFS,maxHp} from './sim.js'
 import {allowedSpecial} from './countries.js'
 import {blocksGround} from './map.js'
 import {bridgeSpans,terrainMap,terrainTarget} from './demolition.js'
@@ -35,10 +35,10 @@ const columns={
   light:['轻装连','步兵、侦察车','rifle rocket scout engineer sharpshooter commando heavy mortar'],
   air:['截击联队','防空车、飞机、工兵','aa fighter heli engineer'],
   coast:['渡海梯队','运输船、步兵','transport rifle rocket para mortar engineer'],
-  armor:['装甲纵队','坦克、侦察车、工兵','tank scout engineer teslaTank'],
+  armor:['装甲纵队','装甲、步兵、工兵','tank scout rifle engineer teslaTank'],
   siege:['炮兵营','火炮、火箭兵、工兵','arty rocket mortar engineer'],
   cutOff:['孤军','工兵','engineer'],
-  garrison:['守备队','步兵、防空车','rifle rocket engineer mortar aa'],
+  garrison:['守备队','步兵、装甲、防空','rifle rocket engineer mortar aa tank'],
   fast:['机动分队','侦察车、防空车、工兵','scout aa engineer']
 }
 const deployments={
@@ -54,21 +54,111 @@ const provisions={
 }
 export function fieldSupply(id,difficulty){
   const [name,rule,types]=columns[deployments[id]]
-  return {...provisions[difficulty],name,rule,allowed:types.split(' '),restricted:true,paid:0}
+  // One sortie goes to the airborne landing or a mechanized column.
+  // Later sorties are earned at the two breakpoints, never by idling.
+  const lifts=id==='moscow'?2:types.includes('tank')||id==='normandy'?1:0
+  return {...provisions[difficulty],name,rule,allowed:types.split(' '),restricted:true,paid:0,lifts}
 }
 function resupply(g){
   const m=g.mission,s=m.supply,p=g.players[0]
   s.restricted=false
   s.paid++
+  s.lifts+=m.difficulty==='easy'||m.beach||m.id==='moscow'?2:1
   p.money+=s.advance
   p.stats.income+=s.advance
-  m.message='补给 +$'+s.advance+(s.paid===1?'，增援兵种已开放。':'。')+m.message
+  m.message='补给 +$'+s.advance+' · 空投余 '+s.lifts+' 架次。'+m.message
+}
+
+// The two road convoys share the same finite budget as training. The
+// field choice is optional, never implicit in a radio response or a reload.
+const independent=new Set(['dunkirk','arnhem','brest','ladoga','sicily'])
+export const fieldTeams={
+  shield:{name:'防空班',cost:480,units:'aa aa aa rocket rocket',effect:'防空车 ×3、火箭兵 ×2，追加一次空投'},
+  column:{name:'护卫排',cost:520,units:'tank tank arty rocket',effect:'坦克 ×2、火炮、火箭兵'},
+  workshop:{name:'抢修组',cost:360,units:'engineer rocket scout',effect:'工兵、侦察车、火箭兵，现役地面单位及工事修复四成'}
+}
+// An intercepted order tells the player which supply line is at risk.
+// They can hold it with a purchased escort, leave their own defenders, or
+// build fixed defenses and take the supply money to the front.
+const threats={
+  britain: ['air',45,81,'后方雷达','东南低空'],
+  rhine: ['armor',53,149,'指挥所','铁路侧翼'],
+  alamein: ['armor',15,112,'指挥所','北侧洼地'],
+  normandy: ['air',93,150,'指挥所','海面'],
+  stalingrad: ['armor',54,143,'指挥所','厂区'],
+  dnieper: ['air',82,131,'指挥所','河湾'],
+  minsk: ['armor',12,108,'指挥所','林间小路'],
+  berlin: ['air',55,135,'指挥所','西桥外侧']
+}
+function rearAlarm(g,m){
+  if(m.difficulty==='easy'||!threats[m.id])return
+  const [kind,x,y,label,road]=threats[m.id]
+  const rear=(m.id==='britain'&&find(g,m.stations[1]))||find(g,m.hq)
+  const title=rear.id===m.hq?'指挥所':label
+  m.rearAlarm={kind,x,y,title,target:rear.id,road,warning:road+'方向，'+(kind==='air'?'机群':'装甲队')+'将在回电 24 秒后突袭'+title+'。调拨部队留守，也可自行布防。'}
+}
+function attackRear(g,m){
+  const alert=m.rearAlarm
+  if(!alert||alert.fired||alert.due==null)return
+  const rear=find(g,alert.target)
+  if(!rear){alert.fired=true;return}
+  if(g.time>=alert.due-10&&!alert.warned){
+    alert.warned=true
+    m.message=alert.road+'敌情，10 秒后出动！点基地回防'+alert.title+'。'
+  }
+  if(g.time<alert.due)return
+  alert.fired=true
+  const force=alert.kind==='air'?'fighter fighter heli':'tank rocket scout tank'
+  const approach=alert.kind==='air'?alert:
+    [alert,mark(36,124),mark(48,159)].find(p=>!g.entities.some(e=>!e.owner&&near(e,p,10)))
+  if(!approach){m.message='斥候封住了后方通道。敌军已经放弃这次迂回。';return}
+  wave(g,approach.x,approach.y,force,rear,alert.title+'遭到迂回突袭，请留意后方！')
+}
+export function forwardTeams(g){
+  const m=g.mission
+  return !!m?.replyBy&&!independent.has(m.id)&&m.difficulty!=='easy'
+}
+function commission(g,key){
+  if(!forwardTeams(g)||!Object.hasOwn(fieldTeams,key))return false
+  const m=g.mission,p=g.players[0],team=fieldTeams[key]
+  if(p.money<team.cost)return false
+  const contact=m.lastWatch?.front||m.marker
+  // A lost objective cannot be used to teleport troops behind the enemy.
+  const front=g.entities.filter(e=>combat(e)).sort((a,b)=>
+    Math.hypot(a.x-contact.x,a.y-contact.y)-Math.hypot(b.x-contact.x,b.y-contact.y))[0]||find(g,m.hq)
+  const rear=m.rearAlarm&&find(g,m.rearAlarm.target)
+  const units=rally(g,team.units,rear||front)
+  if(rear)m.rearAlarm.guards=ids(units)
+  p.money-=team.cost
+  ;(m.supply.receipts??=[]).push({name:team.name,cost:team.cost,at:g.time,ids:ids(units)})
+  if(key==='shield')m.supply.lifts++
+  if(key==='workshop')for(const unit of g.entities){
+    if(unit.owner||unit.hp<=0||DEFS[unit.type].flying||DEFS[unit.type].naval)continue
+    const max=maxHp(g,unit)
+    unit.hp=Math.min(max,unit.hp+Math.ceil(max*.4))
+  }
+  return true
+}
+
+// Use exactly the same country, producer, cash and prerequisite checks as
+// the production cards. This also describes changes after a base is lost.
+export function requisitions(g){
+  const result={ready:[],locked:[]}
+  for(const type of g.mission.supply.allowed){
+    const why=canProduce(g,0,type),{name,cost}=defFor(g,0,type)
+    if(why===true)result.ready.push(name)
+    else if(!why.includes('专属')&&!why.includes('水域')){
+      const condition=why==='资金不足'?'差 $'+(cost-g.players[0].money):why
+      result.locked.push(name+'（'+condition+'）')
+    }
+  }
+  return result
 }
 
 // A single emergency call per chapter. These are real units (or repairs of
 // living units), never substitutions for a lost escort or a scripted goal.
 export const fieldCalls={
-  dunkirk:['港口急电','补满支援点。赶在敌军封港前，向仍有视野的堤岸空投或申请弹幕。'],
+  dunkirk:['港口急电','补满支援点，可呼叫弹幕掩护撤退。首令完成后也能在视野内空投。'],
   britain:['夜航中队','从尚存的雷达站起飞两架截击机，优先驰援海岸。'],
   alamein:['沙漠炮群','两门榴炮和一辆坦克赶到最靠近目标的地面部队身边。'],
   sicily:['点亮信标','增派两辆侦察车，分赴尚未接通的降落场。全部接通后改守北桥头。'],
@@ -211,6 +301,11 @@ function deploy(g,owner,type,x,y){
   }
   throw Error('无法部署战役单位 '+type)
 }
+// Only vehicles issued as cargo for a scripted objective lose deployment.
+// The field HQ in Berlin and every player-built MCV retain that command.
+function missionTruck(e,missionLabel){
+  return Object.assign(e,{missionProtected:true,missionLabel})
+}
 function squad(g,owner,x,y,types){
   return types.split(' ').map(type=>deploy(g,owner,type,x,y))
 }
@@ -226,19 +321,20 @@ function wave(g,x,y,types,target,line){
   return ids(units)
 }
 
-// A dispatch interrupts a chapter in the field. The simulation keeps ticking
-// until the player opens the radio. Silence selects the announced first plan.
+// Each dispatch pauses in the UI. If the player defers a choice, the battle
+// resumes and the decision stays open until they explicitly answer.
 function requestOrder(g,m,focus){
   delete m.sight
-  m.replyBy=g.time+36
-  phase(g,m.stage+1,'点电报，选择行动方案',[focus],'指挥部来电，点「电报」选择行动。未回复将执行第一方案。')
-  m.progress='预案 · '+crossroads[m.id].paths[0].name
+  m.replyBy=true
+  phase(g,m.stage+1,'点电报，选择行动方案',[focus],'请在电报中决定下一步。暂缓后仍可随时回复。')
+  m.progress='等待指令'
   resupply(g)
 }
 const branchFor=m=>crossroads[m.id].paths[m.route]
-export function selectRoute(g,index){
+export function selectRoute(g,index,kit=''){
   const m=g.mission
-  if(!m?.replyBy||m.done||![0,1].includes(index))return false
+  if(!m?.replyBy||g.winner!=null||m.done||![0,1].includes(index))return false
+  if(kit&&!commission(g,kit))return false
   if(m.lastWatch)return watchOrder(g,m,index)
   delete m.replyBy
   m.route=index
@@ -248,6 +344,7 @@ export function selectRoute(g,index){
   if(p.kind==='escort'||p.kind==='intercept'){
     const escort=p.kind==='escort'
     const truck=deploy(g,escort?0:1,'mcv',sites[0].x,sites[0].y)
+    if(escort)missionTruck(truck,sites[0].label)
     op.truck=truck.id
     sites[0]=at(truck,sites[0].label)
     title=escort?'地面队接应'+sites[0].label:'拦截'+sites[0].label
@@ -274,8 +371,7 @@ export function selectRoute(g,index){
 }
 function playOrder(g,m){
   if(m.replyBy){
-    m.progress=crossroads[m.id].paths[0].name+' · '+sec(m.replyBy-g.time)
-    if(g.time>=m.replyBy)selectRoute(g,0)
+    m.progress='电报待回复'
     return
   }
   const p=branchFor(m),o=m.operation,t=clock(g,m)
@@ -283,7 +379,7 @@ function playOrder(g,m){
   let done=false,goal=sites[0]
   if(p.kind==='escort'||p.kind==='intercept'){
     const escort=p.kind==='escort',truck=find(g,o.truck)
-    if(!truck&&escort)return finish(g,false,sites[0].label+'已被摧毁或提前展开。')
+    if(!truck&&escort)return finish(g,false,sites[0].label+'已被摧毁。')
     if(!truck){
       if(!o.captured){
         o.captured=true
@@ -309,7 +405,7 @@ function playOrder(g,m){
         issued(g,escort?0:1,[truck],dest,'move')
         if(escort){
           m.objective='掩护车辆到'+dest.label
-          m.message=sites[0].label+'已出发。沿途掩护，别展开车辆。'
+          m.message=sites[0].label+'已出发。沿途掩护，在路口提前清障。'
         }else m.message='敌车已经出发！在出口前拦住它，别让它呼叫援兵。'
       }
       if(o.departed){
@@ -323,7 +419,7 @@ function playOrder(g,m){
       }else if(o.linked){
         point(m,[at(truck,sites[0].label),dest])
         m.progress='出发 '+sec(10-(g.time-o.linked))
-      }else m.progress=escort?'靠近车辆 · 勿展开':'敌车出发 '+sec(22-t)
+      }else m.progress=escort?'靠近车辆':'敌车出发 '+sec(22-t)
     }
   }else if(p.kind==='breach'){
     const active=remaining(g,o.posts)
@@ -357,7 +453,9 @@ function playOrder(g,m){
     if(m.escaped)wave(g,...p.raid,sites[1])
     else{
       const rallyPoint=p.kind==='intercept'?m.marker:sites.at(-1)
-      rally(g,p.help,rallyPoint)
+      // The crossing provides one guide, not a second heavy platoon.
+      const lean=m.difficulty!=='easy'&&!independent.has(m.id)&&!['moscow','ardennes'].includes(m.id)
+      rally(g,lean?p.help.split(' ').at(-1):p.help,rallyPoint)
     }
     delete m.operation
     scripts[m.id].resume(g,m)
@@ -581,27 +679,27 @@ const ardennes={
     m.delivered=[]
     squad(g,0,55,107,'para para rocket')
     squad(g,0,23,144,'tank tank scout para rocket arty')
-    phase(g,1,'派地面部队驰援被围仓库',[at(depot,'仓库')],'仓库守军只剩几个人。派装甲沿林道突进，救援部队抵达后车队才会出发。')
+    phase(g,1,'派地面部队驰援被围仓库',[at(depot,'仓库')],'北面侦察队将在 46 秒后进攻。先派侦察车穿林接应，装甲沿公路增援。')
     m.garrison=ids(g.entities.filter(e=>combat(e)&&near(e,depot,8)))
   },
   resume(g,m){
     const depot=find(g,m.depot)
-    const trucks=squad(g,0,17,144,'mcv mcv')
+    const trucks=squad(g,0,17,144,'mcv mcv').map(e=>missionTruck(e,'补给车'))
     const escort=squad(g,0,18,143,'tank para rocket')
     issued(g,0,escort,depot)
     m.convoy=ids(trucks)
     issued(g,0,trucks,depot,'move')
-    phase(g,4,'护送补给车到仓库，切勿展开',[at(trucks[0],'补给车'),at(depot,'仓库')],'两辆补给车已自动出发。护送至少一辆抵达，途中不要展开基地车。')
+    phase(g,4,'护送补给车到仓库',[at(trucks[0],'补给车'),at(depot,'仓库')],'两辆补给车已自动出发。护送至少一辆抵达，沿途用侦察车探路。')
     wave(g,14,112,'scout tank tankHunter',mark(30,135))
   },
   tick(g,m){
     const depot=find(g,m.depot)
     if(m.stage===1){
-      if(once(m,'siege',g.time>=22))
+      if(once(m,'siege',g.time>=46))
         wave(g,49,76,'rifle rifle scout rocket',depot,'林子里有动静！守军正在接敌。')
-      if(once(m,'shells',g.time>=65))
+      if(once(m,'shells',g.time>=83))
         wave(g,82,108,'tank arty rocket scout',depot,'仓库附近出现炮兵。再不打通林道就来不及了！')
-      m.progress='仓库耐久 '+Math.ceil(depot.hp*100/maxHp(g,depot))+'%'
+      m.progress=(g.time<46?'北袭 '+sec(46-g.time)+' · ':'')+'仓库 '+Math.ceil(depot.hp*100/maxHp(g,depot))+'%'
       if(g.entities.some(e=>combat(e)&&!m.garrison.includes(e.id)&&near(e,depot,7))){
         requestOrder(g,m,at(depot,'仓库'))
       }
@@ -616,7 +714,7 @@ const ardennes={
         wave(g,65,127,'tank scout rocket',mark(30,135),'林道南面还有伏兵，保护车队！')
       m.bonusMet=m.delivered.length===2
       if(m.stage===4){
-        if(!trucks.length)return finish(g,false,'补给车全部损失或提前展开，仓库得不到补给。')
+        if(!trucks.length)return finish(g,false,'补给车全部损失，仓库得不到补给。')
         m.progress='抵达 '+m.delivered.length+'/2'
         point(m,[...trucks.map(e=>at(e,'补给车')),at(depot,'仓库')])
         if(m.delivered.length){
@@ -672,6 +770,17 @@ const moscow={
       }
       m.progress=(m.waves?'第 '+m.waves+'/3 波':'准备防御')+' · '+sec(105-t)
       if(t>=105){
+        if(!m.spotter){
+          const p=mark(33,139,'雪线观察点')
+          if(!occupied(g,p,4)){
+            point(m,[p])
+            m.objective='派地面兵侦察雪线'
+            m.progress='侦察敌工厂方向'
+            if(once(m,'snow',true))m.message='侦察员在公路尽头发现新履带。派地面兵到雪线观察点确认反击方向！'
+            return
+          }
+          m.spotter=true
+        }
         if(m.usedAid)rally(g,'tank rocket arty',hq)
         requestOrder(g,m,at(hq,'指挥所'))
       }
@@ -730,9 +839,10 @@ const kursk={
   setup(g,m){
     const east=deploy(g,0,'depot',32,140),north=deploy(g,0,'depot',26,126)
     m.depots=[east.id,north.id]
+    m.pickets=[at(east,'东侧工棚'),at(north,'北侧工棚')]
     m.tanks=[]
     squad(g,0,21,143,'tank tank tank arty arty rocket rocket assault')
-    phase(g,1,'歼灭两路突击装甲群',[at(east,'东侧快修站'),at(north,'北侧快修站')],'东路和北路都有装甲集群。快修站能修理六格内的战车，守住它们。')
+    phase(g,1,'接防任一工棚，歼灭两路装甲群',[at(east,'东侧快修站'),at(north,'北侧快修站')],'地面部队进入任一工棚 5 格内接防。东路先到，北路随后。抢修站可修理 6 格内的战车。')
   },
   resume(g,m){
     squad(g,0,23,134,'tank rocket rocket mortar')
@@ -745,6 +855,12 @@ const kursk={
   tick(g,m){
     m.bonusMet=remaining(g,m.depots).length===2
     const base=find(g,m.hq)
+    // Even if the base guns win both engagements, a road must be inspected.
+    if(m.stage===1&&!m.secured){
+      m.secured=m.pickets.find(p=>g.entities.some(e=>combat(e)&&near(e,p,5)&&
+        ['move','attackMove','patrol'].includes(e.order)))
+      if(m.secured)m.message=m.secured.label+'已接防。突击群清除后立即反击。'
+    }
     if(once(m,'east',g.time>=12))
       m.tanks.push(...wave(g,65,138,'tank tank tankHunter tank',base,'第一路沿东侧公路冲击工棚。把炮兵放在坦克后面！'))
     if(once(m,'north',g.time>=42))
@@ -757,6 +873,11 @@ const kursk={
     if(m.stage===1){
       m.progress=(!m.triggered.north?'下一波 '+sec((m.triggered.east?42:12)-g.time):'残敌 '+alive.length+' 辆')
       if(m.triggered.north&&!alive.length){
+        if(!m.secured){
+          point(m,m.pickets)
+          m.progress='派兵接防任一工棚'
+          return
+        }
         requestOrder(g,m,at(base,'指挥所'))
       }
     }else{
@@ -830,7 +951,7 @@ function sendReserves(g,m){
   const factor=m.difficulty==='easy'?1.5:m.difficulty==='hard'?.8:1
   // The Moscow column must clear the south road before it can leave
   // the factory. A first counterattack never pre-empts the wire itself.
-  if(m.id==='moscow'&&!m.nextPatrol&&g.time<185&&m.usedAid)return
+  if(m.id==='moscow'&&!m.nextPatrol&&g.time<212&&m.usedAid)return
   if(g.time<(m.nextPatrol??delay*factor))return
   m.nextPatrol=g.time+65*factor
   const source=m.id==='moscow'?find(g,m.target):g.entities.find(e=>e.owner===1&&e.type==='hq')
@@ -850,12 +971,13 @@ const britain={
     const rear=g.entities.find(e=>e.owner===0&&e.type==='radar')
     const coast=deploy(g,0,'radar',52,121)
     m.stations=[coast.id,rear.id]
+    m.intercept=at(coast,'海岸防线')
     m.airfield=deploy(g,1,'airfield',105,129).id
     m.squadrons=[]
     deploy(g,0,'flak',49,120)
     deploy(g,0,'flak',21,153)
     squad(g,0,19,143,'fighter fighter aa aa aa rocket rocket')
-    phase(g,1,'拦截三轮空袭，至少保住一座雷达站',[at(coast,'海岸雷达'),at(rear,'后方雷达')],'海面低空有回波！编队 1 率截击机赶往海岸，2 队防空车沿山路支援。')
+    phase(g,1,'海岸设防，拦截三轮空袭',[at(coast,'海岸雷达'),at(rear,'后方雷达')],'将 1 队飞机或 2 队防空车派往海岸雷达 7 格内，至少守住一座雷达。')
   },
   resume(g,m){
     const field=find(g,m.airfield)
@@ -872,6 +994,10 @@ const britain={
       return
     }
     const posts=remaining(g,m.stations)
+    if(!m.deployed&&g.entities.some(e=>!e.owner&&(e.type==='fighter'||e.type==='aa'||e.type==='rocket')&&near(e,m.intercept,7))){
+      m.deployed=true
+      m.message='沿岸拦截线已接通，留意后方的回波。'
+    }
     for(const [i,start] of [10,38,71].entries()){
       if(!once(m,'raid'+i,g.time>=start))continue
       const far=posts[0]
@@ -887,9 +1013,14 @@ const britain={
     const n=remaining(g,m.squadrons).length
     m.progress='敌机 '+n+' 架 · '+sec(90-g.time)
     if(g.time>=90){
-        squad(g,0,30,138,'aa aa rocket tank')
-        requestOrder(g,m,at(posts[0],'雷达站'))
+      if(!m.deployed){
+        point(m,[m.intercept])
+        m.progress='派对空部队到海岸'
+        return
       }
+      squad(g,0,30,138,'aa aa rocket tank')
+      requestOrder(g,m,at(posts[0],'雷达站'))
+    }
   }
 }
 
@@ -904,7 +1035,7 @@ const sicily={
     phase(g,1,'接应至少两批空降兵，再夺北桥头',m.drops,'滑翔机落在了三处不同的田里。地面部队靠近后，空降兵会从隐蔽处出来。')
   },
   resume(g,m){
-    m.convoy=ids(squad(g,0,61,119,'mcv'))
+    m.convoy=[missionTruck(deploy(g,0,'mcv',61,119),'工兵车').id]
     issued(g,0,remaining(g,m.convoy),m.north,'move')
     phase(g,4,'守住车队渡桥通道',[m.north],'工兵车正驶过大桥。掩护它到北岸，再守住桥头三十秒！')
     wave(g,100,56,'tank tankHunter rifle rocket',m.north)
@@ -929,7 +1060,7 @@ const sicily={
       m.progress='接应 '+(3-m.drops.length)+'/3 · '+(m.drops.length<=1?'可过桥':'继续搜索')
     }else{
       const truck=find(g,m.convoy[0])
-      if(!truck)return finish(g,false,'工兵车已损失或提前展开，无法架设通路。')
+      if(!truck)return finish(g,false,'工兵车已损失，无法架设通路。')
       if(near(truck,m.north,6)&&occupied(g,m.north))m.held+=m.dt
       if(!near(truck,m.north,6)&&truck.order==='guard')issued(g,0,[truck],m.north,'move')
       if(once(m,'last',m.held>13))wave(g,47,60,'tank rocket scout',m.north,'北坡有敌人。工兵还在排除路障！')
@@ -1028,8 +1159,8 @@ const brest={
     phase(g,1,'夺回南门，接通要塞内线',[m.gate],'电话只剩一阵忙音。派新部队过南桥，找到守门的通信班。')
   },
   resume(g,m){
-    m.trucks=ids(squad(g,0,58,97,'mcv mcv mcv'))
-    phase(g,4,'掩护至少两辆疏散车离开',[m.gate,m.exit],'伤员车依次出门，不要展开。第一辆上桥后敌军会从两翼追击。')
+    m.trucks=ids(squad(g,0,58,97,'mcv mcv mcv').map(e=>missionTruck(e,'疏散车')))
+    phase(g,4,'掩护至少两辆疏散车离开',[m.gate,m.exit],'伤员车依次出门。第一辆上桥后敌军会从两翼追击。')
     wave(g,27,91,'rifle scout rocket',m.gate)
   },
   tick(g,m){
@@ -1069,7 +1200,7 @@ const ladoga={
     phase(g,1,'拔除湖岸两座封锁哨',remaining(g,m.posts).map(e=>at(e,'封锁哨')),'铁路以南全是哨所。用远程火力开路，一旦两个哨所都失守，敌人就会退回林子。')
   },
   resume(g,m){
-    const truck=deploy(g,0,'mcv',31,127)
+    const truck=missionTruck(deploy(g,0,'mcv',31,127),'运粮车')
     m.truck=truck.id
     m.stops=[mark(53,108,'装粮站'),mark(83,108,'冰岸'),mark(109,88,'面包房')]
     m.leg=0
@@ -1085,7 +1216,7 @@ const ladoga={
       if(once(m,'ice',targets.length===1))wave(g,135,73,'tank tankHunter scout',targets[0],'敌军正赶去另一处哨所。绕开正面的火线！')
     }else{
       const truck=find(g,m.truck)
-      if(!truck)return finish(g,false,'运粮车已损失或提前展开，城里等不到这批面粉了。')
+      if(!truck)return finish(g,false,'运粮车已损失，城里等不到这批面粉了。')
       const stop=m.stops[m.leg]
       if(occupied(g,stop)&&truck.order==='guard')issued(g,0,[truck],stop,'move')
       point(m,[stop,at(truck,'粮车')])
@@ -1159,7 +1290,7 @@ const minsk={
     m.leaks=[]
     squad(g,0,21,144,'tank tank scout scout arty rocket rocket')
     squad(g,1,87,97,'scout rocket tank')
-    phase(g,1,'拦截通信车，至少截停两辆',[m.exit,mark(63,118,'铁路道口')],'车队将在四十秒后沿两条路突围。抢占出口，在森林里截停它们。')
+    phase(g,1,'拦截通信车，至少截停两辆',[m.exit,mark(63,118,'铁路道口')],'通信车 55 秒后从东侧货场出发。首车走南线铁路道口，第二辆绕北线，全都会经过林区出口。')
   },
   resume(g,m){
     const field=deploy(g,1,'radar',109,58)
@@ -1173,7 +1304,7 @@ const minsk={
       const active=remaining(g,m.cars).filter(e=>!m.leaks.includes(e.id))
       for(const truck of active){
         const i=m.cars.indexOf(truck.id)
-        if(g.time<40+i*10)continue
+        if(g.time<55+i*10)continue
         if(near(truck,m.exit,4)){
           m.leaks.push(truck.id)
           continue
@@ -1183,14 +1314,14 @@ const minsk={
           issued(g,1,[truck],truck.x>path.x+4?path:m.exit,'move')
         }
       }
-      if(once(m,'rear',g.time>45))wave(g,107,106,'tank tankHunter rocket',mark(63,118),'敌军派出装甲车开路，拦住通信车！')
+      if(once(m,'rear',g.time>60))wave(g,107,106,'tank tankHunter rocket',mark(63,118),'敌军派出装甲车开路，拦住通信车！')
       if(m.leaks.length>=2)return finish(g,false,'两辆车逃出包围，敌方重新接上了通信。')
       if(!active.length){
         m.bonusMet=!m.leaks.length
         return requestOrder(g,m,m.exit)
       }
-      if(g.time>40)point(m,[m.exit,...active.map(e=>at(e,'通信车'))])
-      m.progress=g.time<40?'敌车出发 '+sec(40-g.time):'截停 '+(3-active.length-m.leaks.length)+'/3 · 漏网 '+m.leaks.length
+      if(g.time>=55)point(m,[m.exit,...active.map(e=>at(e,'通信车'))])
+      m.progress=g.time<55?'东侧车队出发 '+sec(55-g.time):'截停 '+(3-active.length-m.leaks.length)+'/3 · 漏网 '+m.leaks.length
     }else{
       const target=find(g,m.target)
       if(!target)return finish(g,true,'敌军指挥频道一片静默。站台上，疏散的人在等待第一班车。')
@@ -1203,7 +1334,7 @@ const minsk={
 // bridges, support and bank balance. Decisions never undo the first dispatch.
 const rules={
   easy:{rate:1.3,deadline:210,reserves:4},
-  normal:{rate:1,deadline:105,reserves:2},
+  normal:{rate:1,deadline:105,reserves:1},
   hard:{rate:.84,deadline:75,reserves:1}
 }
 // Radio navigation, extraction and clearing a contested site call for
@@ -1291,6 +1422,7 @@ function startRecovery(g,m,o,front){
   if(o.recovery==='convoy'){
     o.cars=o.sites.map(site=>{
       const team=rally(g,'mcv rocket',front)
+      missionTruck(team[0],'救护车')
       issued(g,0,[team[0]],site,'move')
       issued(g,0,[team[1]],site)
       return team[0].id
@@ -1301,6 +1433,88 @@ function startRecovery(g,m,o,front){
   }
 }
 
+// The last pair of operators can return on the fast route when an escort,
+// interception or diversion succeeds. Keep only plain data in checkpoints.
+export const rearguards={
+  britain:'两座原雷达站坚持到最后，领航员能把断后班引回来。',
+  stalingrad:'封锁渡口后拦下全部三辆广播车，断后班才能穿过封锁线。',
+  minsk:'拦住三辆假冒广播车，断后班将搭上末班列车。',
+  berlin:'两辆白旗车都抵达终点，两名传令兵才有座位。',
+  normandy:'保住首批两艘运输船至终局，留船接回断后班。',
+  dnieper:'第二座敌哨先倒，趁 30 秒停电拿下第一座，水上的两人就能登岸。',
+  sicily:'推平第一个哨所后 24 秒内解决第二处，滑翔机组可以赶在追兵前撤离。',
+  arnhem:'趁另一哨还在，清场搜回药库的物资，断后两人的伤口才能止住血。'
+}
+function rearguardReport(g,m,o){
+  const w=m.lastWatch
+  if(o.kind==='raid'){
+    if(m.id==='sicily')w.returned=!o.alert||g.time<=o.alert
+    if(m.id==='arnhem')w.returned=!!o.recovered
+    if(m.id==='dnieper')w.returned=g.time<=(o.outage??-1)
+  }
+  // Sicily and Arnhem also have a pursuit after their raid. Keep the
+  // result earned by the glider crew / medical team on the first leg.
+  if(o.kind==='hunt'&&['stalingrad','minsk'].includes(m.id))w.returned=o.leaks===0
+  if(o.kind==='convoy')w.returned=remaining(g,o.trucks).filter(e=>near(e,o.sites[2],7)).length===2
+  if(w.leg===w.orders.length){
+    if(m.id==='britain')w.returned=remaining(g,m.stations).length===2
+    if(m.id==='normandy')w.returned=remaining(g,m.boats).length===2
+    headcount(m,w.returned?6:4)
+    m.watchEnding=w.returned?'点名册的末尾，两行铅笔字又用墨水描了一次。断后班两人归队。':'四个人沿着路基走回来了。最后两个呼号没有回音。'
+  }
+}
+
+// Two chapters keep the six-name campaign ledger, but score it from the
+// actual return journey or surviving reserve vehicles, not a generic timer.
+export function fieldDilemma(id){
+  if(id==='dunkirk')return {
+    question:'接驳船还够再跑一趟。把两批人送上救护车，得冒着潮水第二次回港。也可以先切断敌军的测距线，再让断后的两人搭最后一班船。',
+    paths:[
+      '两路救援后护送两辆班车，每辆三席。双线放灯指引船只回港。误潮的人和途中损失的座位无法补回。',
+      '先夺炮位，四人先走。24 秒内切断闸门且拦住全部测距车，船长会冒险再接两人。'
+    ]
+  }
+  if(id==='kursk')return {
+    question:'拖车棚里只剩三副还能转的变速箱。是留在修理站等伤员送到，还是现在就把三辆坦克开上防线？',
+    paths:[
+      '先救两处车组。每接回一班，终局在拖车棚修复一辆重坦。回程须保住两辆运兵车，每车三人。',
+      '立即投入三辆预备重坦，先夹击北坡，再分守工棚。每辆载两名通信员，打到最后还能开动的才算归队。'
+    ]
+  }
+}
+function headcount(m,n){
+  m.rescued=Math.min(6,Math.max(0,n))
+  m.lost=6-m.rescued
+}
+function fieldReport(g,m,o){
+  const w=m.lastWatch
+  if(m.id==='dunkirk'){
+    if(o.kind==='raid')w.cut=o.silenced||clock(g,m)<=24
+    if(o.kind==='convoy'){
+      w.trips=remaining(g,o.trucks).filter(e=>near(e,o.sites[2],7)).length
+      headcount(m,Math.min(m.rescued,w.trips*3))
+    }
+    if(o.kind==='hunt'){
+      w.trips=w.cut&&!o.leaks?2:1
+      headcount(m,w.trips===2?6:4)
+    }
+    if(w.leg===2){
+      m.watchEnding='船长跑了 '+w.trips+' 趟。'+m.rescued+' 人踏上跳板。'+(m.lost?'甲板上还留了 '+m.lost+' 个空位。':'两盏灯都熄了，这次名单上没有空格。')
+    }
+  }
+  if(m.id==='kursk'){
+    if(o.kind==='rescue')w.repaired=Math.floor(m.rescued/3)
+    if(o.kind==='convoy')headcount(m,Math.min(m.rescued,remaining(g,o.trucks).filter(e=>near(e,o.sites[2],7)).length*3))
+    if(w.leg===2){
+      if(w.vehicles){
+        const tanks=remaining(g,w.vehicles).length
+        headcount(m,tanks*2)
+        m.watchEnding='提前投入的三辆重坦，有 '+tanks+' 辆开回工棚。米沙在车体上敲了 '+m.rescued+' 下，替活着的车组报到。'
+      }else m.watchEnding='拖车班修好了 '+w.repaired+' 辆重坦。'+m.rescued+' 人随车回到快修站，门口那盏检修灯整夜都没关。'
+    }
+  }
+}
+
 function turn(g,m){
   const plan=rescueOrders[recoveryFor(m.id)]
   const {rescue,raid,question}=watches[m.id]
@@ -1308,12 +1522,21 @@ function turn(g,m){
   const deadline=rules[m.difficulty].deadline
   m.lastWatch={leg:-1,relief:rules[m.difficulty].reserves,front:m.marker||at(find(g,m.hq),'指挥所'),raids:0}
   m.rescued=m.lost=0
+  rearAlarm(g,m)
   m.decision={question,title:brief.title,paths:[
     {name:brief.rescue,route:routeBrief(m.id,0),task:`${rescue[0].label}、${rescue[1].label}。${plan.help}${deadline} 秒后开始失联。最多救六人，五人归队补满支援点。`,end:'后卫把耳机传了一圈，轮流报出自己的名字。'},
     {name:brief.raid,route:routeBrief(m.id,1),task:`摧毁${raid[0].label}和${raid[1].label}。${brief.effect}两人断后，至多救四人，获得炮兵。`,end:'担架都送上了车。两个班长留在路口，没能一起上车。'}
   ]}
   delete m.sight
-  m.replyBy=g.time+60
+  if(m.id==='alamein')m.decision.paths[0].task+=' 五人归队还能引导护卫排赶赴最后两处阵地。'
+  if(rearguards[m.id])m.decision.paths[1].task='摧毁两处火力点，先接回四人。'+brief.effect+rearguards[m.id]
+  const dilemma=fieldDilemma(m.id)
+  if(dilemma){
+    m.decision.question=dilemma.question
+    m.decision.paths.forEach((p,i)=>{p.task=dilemma.paths[i]})
+    m.lastWatch.field=true
+  }
+  m.replyBy=true
   phase(g,m.stage+1,'新电报 · '+brief.title,rescue,'点电报决定下一步。'+plan.help)
   m.progress='待回复 · '+brief.rescue
   resupply(g)
@@ -1321,10 +1544,16 @@ function turn(g,m){
 function watchOrder(g,m,index){
   delete m.replyBy
   m.watchRoute=index
+  if(m.rearAlarm)m.rearAlarm.due=g.time+24
   const w=m.lastWatch,p=watches[m.id],drop=p[index?'raid':'rescue']
   w.orders=assignments(m.id,index)
   w.limit=g.time+rules[m.difficulty].deadline
-  if(index)m.lost=2
+  if(index&&rearguards[m.id])w.rearguard=rearguards[m.id]
+  if(index&&m.id!=='kursk'&&!w.rearguard)m.lost=2
+  if(index&&m.id==='kursk'){
+    w.vehicles=ids(rally(g,'tank tank tank',w.front))
+    headcount(m,6)
+  }
   // The choice brings a local platoon, so landing parties cut off from the
   // original barracks still have an alternative to a new naval crossing.
   const here=w.front
@@ -1341,7 +1570,9 @@ function watchOrder(g,m,index){
   if(m.escaped){
     rally(g,'tank rocket aa',here)
   }else{
-    rally(g,m.route?'tank tank arty aa rocket':'tank aa rocket rocket scout',here)
+    // A paid road convoy brings the operational detachment with it.
+    if(m.difficulty==='easy'||independent.has(m.id)||m.supply.receipts?.length)rally(g,m.route?'tank tank arty aa rocket':'tank aa rocket rocket scout',here)
+    else if(m.beach)rally(g,'rocket scout',here)
   }
   openLeg(g,m,{kind:index?'raid':'rescue',sites:drop,message:index?
     operationBrief(m.id).effect:
@@ -1352,7 +1583,7 @@ const instructions={
   rescue:['分队搜救','两地各守 12 秒，可以并行。逾时每 30 秒再失联一人，全部失联后自动转入下一任务。'],
   raid:['拔点掩护','摧毁两座火力点即可。可用远程炮火，无需进驻。逾时每 30 秒再失联一人。'],
   hunt:['拦截车队','截停三辆通信车即可。若有漏网，出口会来追兵，地面部队须封锁出口 15 秒。'],
-  convoy:['护送车队','任务车自动出发，切勿展开。随车掩护或派先遣队开路。在两个标记依次接应至少一辆车，每站掩护 6 秒。两车尽失将失败。'],
+  convoy:['护送车队','任务车自动出发。随车掩护或派先遣队开路。在两个标记依次接应至少一辆车，每站掩护 6 秒。两车尽失将失败。'],
   pair:['两地联防','两处须同时有守军，累计 28 秒。失守时暂停，重新接防可接着计时。'],
   relay:['抢接线路','任意顺序接通三站，分兵可并行。每站派地面部队掩护 8 秒。'],
   battery:['拔除两处阵地','消灭两座观测哨即可。可用远程炮火，无需进驻。'],
@@ -1400,12 +1631,18 @@ function openLeg(g,m,leg){
     o.leaks=0
     o.depart=g.time+20
   }else if(kind==='convoy'){
-    const t=rally(g,'mcv mcv',initial)
+    const cargo=m.id==='dunkirk'?'接驳车':m.id==='kursk'?'车组运输车':'补给车'
+    const t=rally(g,'mcv mcv',initial).map(e=>missionTruck(e,cargo))
+    if(m.id==='kursk'&&w.repaired){
+      const repairBay=sites[1]
+      rally(g,w.repaired===2?'tank tank':'tank',repairBay)
+      m.hint+=' 修复的重坦已在'+repairBay.label+'接应。'
+    }
     o.trucks=ids(t)
     o.escort=ids(rally(g,'rocket rocket tank tank',initial))
     o.index=1
     focus=[sites[1],at(t[0],'车队')]
-    title='护送至'+sites[1].label+' · 勿展开'
+    title='护送至'+sites[1].label
   }else if(!['pair','rescue','relay'].includes(kind)){
     focus=[initial]
     title+=' · '+initial.label
@@ -1417,15 +1654,28 @@ function openLeg(g,m,leg){
   }
   // The front line does not reset on an order. Recon patrols can be engaged
   // before reaching the next site. Preserve a reduced line for a short army.
+  if(kind==='pair'&&m.id==='alamein'&&m.rescued>=5){
+    for(const point of sites)rally(g,'tank rocket rocket',point)
+    m.hint+=' 获救的向导把护卫排分送到了两条防线。'
+  }
   if(kind==='pair'&&m.id==='dunkirk'&&m.saved===8){
     rally(g,'tank arty rocket',find(g,m.port))
     m.hint+=' 获救的港口守军已回防码头。'
   }
-  if(w.leg){
+  if(w.leg&&(m.difficulty==='easy'||independent.has(m.id)||m.supply.receipts?.length===2)){
     const troops=g.entities.filter(e=>combat(e)&&(!m.beach||e.y<110)).length
     const bonus=kind==='air'?'rocket aa':kind==='armor'?'rocket arty':'scout rocket'
     if(troops<15)rally(g,bonus,w.front)
     if(troops<8)rally(g,'tank tank arty',w.front)
+  }
+  if(w.field){
+    const task=m.decision.paths[m.watchRoute].task
+    if(!w.leg)m.hint=task+' '+(kind==='raid'?operationBrief(m.id).effect:o.recovery==='convoy'?rescueOrders.convoy.help:rescueOrders.rescue.help)
+    else m.hint+=' '+task
+  }
+  if(w.rearguard){
+    if(kind==='raid')m.hint=operationBrief(m.id).effect+' 摧毁两处火力点，无需进驻。'
+    m.hint+=' '+w.rearguard
   }
   phase(g,m.stage+1,title,focus,message+(o.rear&&sites.length===1?o.call:''))
   m.progress='进入作战区'
@@ -1433,12 +1683,14 @@ function openLeg(g,m,leg){
 function completeLeg(g,m,o){
   const w=m.lastWatch
   w.front=o.kind==='hunt'?o.sites[2]:o.sites[o.done.at(-1)??o.index]
+  if(w.field)fieldReport(g,m,o)
+  if(w.rearguard)rearguardReport(g,m,o)
   if(!w.leg){
     if(o.kind==='raid' && !o.wave && (o.silenced||o.plan==='race'||o.plan==='cut'))w.prevented=true
     m.watchEnding=m.rescued?m.decision.paths[m.watchRoute].end:'电话还在响。点名册上没有人答到。'
-    if(m.watchRoute)rally(g,'tank arty rocket',w.front)
+    if(m.watchRoute)rally(g,independent.has(m.id)||m.difficulty==='easy'?'tank arty rocket':'arty',w.front)
     else if(m.rescued>=5){
-      rally(g,'scout rocket',w.front)
+      if(m.difficulty==='easy'||independent.has(m.id))rally(g,'scout rocket',w.front)
       g.players[0].charge=100
     }
   }
@@ -1449,8 +1701,12 @@ function completeLeg(g,m,o){
   const next=w.orders[w.leg]
   openLeg(g,m,next)
   if(w.leg===1){
-    const reward=m.rescued>=5?'通信恢复，支援点已满！':m.watchRoute?'装甲和炮兵已到。':''
-    m.message='归队 '+m.rescued+' 人，失联 '+m.lost+' 人。'+reward+m.message
+    const reward=m.rescued>=5?'通信恢复，支援点已满！':m.watchRoute?'炮兵已到。':''
+    if(w.field){
+      const status=w.vehicles?'预备重坦已投入，保住车组。':m.id==='kursk'?'修复 '+w.repaired+' 辆重坦，回程接应。':m.watchRoute?'首批已离港，拦截测距车。':'等待上船 '+m.rescued+' 人，护送接驳车。'
+      m.message=status+m.message
+    }else if(w.rearguard)m.message='四人归队，断后班仍在外面。'+w.rearguard+m.message
+    else m.message='归队 '+m.rescued+' 人，失联 '+m.lost+' 人。'+reward+m.message
   }
 }
 function safeArea(g,p){
@@ -1461,6 +1717,7 @@ function linkPoints(g,m,o){
   const seconds=kind==='rescue'?rescueOrders[o.recovery].seconds:8
   const linked=o.recovery!=='wire'||sites.every(site=>safeArea(g,site))
   const watching=kind==='rescue'||kind==='raid'
+  const deadline=watching&&!w.rearguard&&(!w.field||kind==='rescue')
   const left=[]
   for(const [i,p] of sites.entries()){
     if(o.done.includes(i))continue
@@ -1486,11 +1743,15 @@ function linkPoints(g,m,o){
   const first=left[0]
   m.compact=o.recovery==='wire'?'双台同时测向':(first.post?'摧毁':kind==='relay'?'接通':o.cars?'护送至':'掩护')+first.p.label
   m.objective=m.compact+' · '+o.done.length+'/'+sites.length
-  if(watching&&g.time>=w.limit-15&&!o.warned){
+  if(deadline&&g.time>=w.limit-15&&!o.warned){
     o.warned=true
-    m.message='信号减弱，十五秒后开始失联！'+(o.posts?'优先打掉据点。':'派侦察车或空降兵抢救剩余队员。')
+    m.message=(w.field?'最后十五秒，未接回人员将失联！':'信号减弱，十五秒后开始失联！')+(o.posts?'优先打掉据点。':'派侦察车或空降兵抢救剩余队员。')
   }
-  if(watching&&g.time>=w.limit&&m.lost+m.rescued<6){
+  if(w.field&&deadline&&g.time>=w.limit){
+    headcount(m,m.rescued)
+    return completeLeg(g,m,o)
+  }
+  if(deadline&&g.time>=w.limit&&m.lost+m.rescued<6){
     w.limit+=30
     m.lost++
     m.message='一个呼号不再应答。还有 '+(6-m.lost-m.rescued)+' 人没有回来。'
@@ -1498,7 +1759,7 @@ function linkPoints(g,m,o){
   if(kind==='rescue'&&m.rescued+m.lost===6)return completeLeg(g,m,o)
   const extra=kind==='raid'?assaultWindow(g,m,o):''
   const counts=extra||left.map(row=>row.post?'据点':row.time+'秒').join(' / ')
-  m.progress=counts+(watching&&m.rescued+m.lost<6?' · 失联前 '+Math.ceil(w.limit-g.time)+'秒':'')
+  m.progress=counts+(deadline&&m.rescued+m.lost<6?' · 失联前 '+Math.ceil(w.limit-g.time)+'秒':'')
 }
 function holdLine(g,m,o){
   const {kind,sites,index}=o
@@ -1526,7 +1787,7 @@ function holdLine(g,m,o){
   o.next=g.time+4
   o.assault=[]
   if(kind==='air'){
-    rally(g,'aa rocket rocket',next)
+    rally(g,'aa aa rocket rocket',next)
     m.message+='防空班已先行部署。'
   }
   if(o.rear){
@@ -1537,7 +1798,7 @@ function holdLine(g,m,o){
 }
 function guideConvoy(g,m,o){
   const trucks=remaining(g,o.trucks),goal=o.sites[o.index]
-  if(!trucks.length)return finish(g,false,'车队已全部损失或提前展开。最后一辆车的司机没能说完自己的名字。')
+  if(!trucks.length)return finish(g,false,'车队已全部损失。最后一辆车的司机没能说完自己的名字。')
   // A live escort starts moving automatically. Players can still take
   // over the trucks, clear a roadblock, or get to the junction in advance.
   if(o.started!==o.index){
@@ -1550,6 +1811,16 @@ function guideConvoy(g,m,o){
   }
   const ready=trucks.some(e=>near(e,goal,7)),guarded=safeArea(g,goal)
   if(ready&&guarded)o.held[o.index]+=m.dt
+  // A surviving second bus gets a short window to reach the pier. Never
+  // trap the player if one truck is stuck or deliberately held back.
+  if(o.index===2&&['berlin','dunkirk','kursk'].includes(m.id)&&ready&&guarded&&trucks.some(e=>!near(e,goal,7))){
+    o.collectBy??=g.time+15
+    if(g.time<o.collectBy){
+      point(m,[goal,...trucks.map(e=>at(e,e.missionLabel))])
+      m.progress='接应第二辆 · '+sec(o.collectBy-g.time)
+      return
+    }
+  }
   point(m,[goal,...trucks.map(e=>at(e,'车队'))])
   const status=!ready?'行驶中':!guarded?(occupied(g,goal,6)?'驱离敌军':'等待接应'):'掩护 '+sec(6-o.held[o.index])
   m.progress=o.index+'/2 · '+trucks.length+'车 · '+status
@@ -1557,7 +1828,7 @@ function guideConvoy(g,m,o){
   if(o.index===2)return completeLeg(g,m,o)
   m.lastWatch.front=goal
   const next=o.sites[++o.index]
-  m.objective='护送至'+next.label+' · 勿展开'
+  m.objective='护送至'+next.label
   m.compact='护送至'+next.label
   m.message='车队继续向'+next.label+'行驶，沿路掩护！'
   o.next=g.time+4
@@ -1666,10 +1937,10 @@ function counterattack(g,m,w,o){
 function nightWatch(g,m){
   const w=m.lastWatch
   if(m.replyBy){
-    m.progress=m.decision.paths[0].name+' · '+sec(m.replyBy-g.time)
-    if(g.time>=m.replyBy)watchOrder(g,m,0)
+    m.progress='电报待回复'
     return
   }
+  attackRear(g,m)
   const o=w.task
   if(o.kind==='hunt')cutRoad(g,m,o)
   else if(o.kind==='convoy')guideConvoy(g,m,o)
@@ -1677,12 +1948,17 @@ function nightWatch(g,m){
   else holdLine(g,m,o)
   if(m.done||o!==w.task)return
   counterattack(g,m,w,o)
+  if(w.vehicles){
+    const live=remaining(g,w.vehicles).length
+    headcount(m,2*live)
+    m.progress+=' · 预备车 '+live+'/3'
+  }
   if(g.time>=(w.checkAt||0)){
     w.checkAt=g.time+5
     if(w.relief&&g.entities.filter(e=>combat(e)&&(!m.beach||e.y<110)).length<6){
       w.relief--
       w.checkAt=g.time+65
-      rally(g,'tank tank rocket rocket arty aa',w.front)
+      rally(g,m.difficulty==='easy'||independent.has(m.id)?'tank tank rocket rocket arty aa':'tank rocket arty',w.front)
       m.message='接应队抵达'+(w.front.label||'上一路口')+'。余下预备队 '+w.relief+' 支。'
     }
   }

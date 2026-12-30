@@ -1,2 +1,2 @@
 // The page can be served by a previous host whose simulation is still running.
-export const RULES_VERSION='15.0'
+export const RULES_VERSION='16.0'

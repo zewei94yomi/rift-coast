@@ -1,5 +1,17 @@
 import {allied,side,BEACON_SIGHT,sightFor,visible,spottedBy,radarOnline} from './sim.js'
 
+// Ore locations are public. Only a live sensor can refresh a deposit.
+// Radar lights the terrain but never reveals an unseen enemy's mining.
+export function oreReport(previous,ores,inSight){
+  if(!previous||previous.length!==ores.length)
+    previous=ores.map(o=>({...o,amount:1800}))
+  for(let i=0;i<ores.length;i++){
+    const ore=ores[i]
+    if(previous[i].amount!==ore.amount&&inSight(ore))previous[i].amount=ore.amount
+  }
+  return previous
+}
+
 // One bit per sample. A 168×168 campaign uses 126 KiB of exploration
 // history. The server sends only the team's terrain memory on reconnection.
 const scale=6
@@ -89,6 +101,10 @@ export class FogLayer extends Survey {
       }
     }
     this.live=next;this.next=live
+    if(game.ores)this.ores=game.oreReport?game.ores:oreReport(this.ores,game.ores,o=>{
+      const x=Math.floor(o.x*scale),y=Math.floor(o.y*scale)
+      return next[y*stride+(x>>5)]&(1<<(x&31))
+    })
     if(refresh)this.ctx.putImageData(mask,0,0)
     else if(first<=last)this.ctx.putImageData(mask,0,0,0,first,width,last-first+1)
   }

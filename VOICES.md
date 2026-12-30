@@ -1,6 +1,6 @@
-# 兵种电台 · 15.0 英文版
+# 兵种电台 · 16.0 英文版
 
-本版为 49 个角色分别设计英文声线。盟军有不同地区的口音，苏军采用带俄语口音的英文。配音由 Sound 生成，共 459 条英文台词。45 个角色已接入 394 条录音。Sound 拦截了部分录音，另外剔除了错读或不清楚的短句。合成的俄语口音强弱、音色和语速在部分角色之间有差异。中文保留在指挥中心通报和剧情简报中。
+共 49 个兵种角色，459 个短句位，接入 438 条录音。每种操作至少有两句不同的英语回令。录音由 Sound 生成。本次补充了 8 组编队与护送语境的短句，去掉了明显错读和过长停顿。使用了原有角色声线，部分苏军角色的俄语口音偏淡。
 
 磁暴坦克沿用了原苏军车组的英文台词。下表显示每项操作已接入的录音数与台词数。每种动作分别随机轮换，避免连续重复。有足够录音时优先播放已配音的短句。没有可用声音时保留英文字幕。工程师的攻击栏对应抢修。点击试听可以听到该兵种的整段成品。
 
@@ -14,7 +14,7 @@
 | 盟军 | 磁轨枪兵 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/alliesheavy.wav) |
 | 盟军 | 特工 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliescommando.wav) |
 | 盟军 | 基地车 | 3 / 3 | 3 / 3 | 3 / 3 | 2 / 3 | [试听](public/assets/calls/alliesmcv.wav) |
-| 盟军 | 棱光战车 | 3 / 3 | 2 / 3 | 1 / 3 | — | [试听](public/assets/calls/alliesassault.wav) |
+| 盟军 | 棱光战车 | 3 / 3 | 2 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesassault.wav) |
 | 盟军 | 导弹车 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesaa.wav) |
 | 盟军 | 截击机 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesfighter.wav) |
 | 盟军 | 快艇 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliescutter.wav) |
@@ -22,22 +22,22 @@
 | 盟军 | 巡洋舰 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliescruiser.wav) |
 | 盟军 | 运输船 | 3 / 3 | 3 / 3 | 3 / 3 | 2 / 3 | [试听](public/assets/calls/alliestransport.wav) |
 | 盟军 | 潜艇 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliessubmarine.wav) |
-| 盟军 | 航母 | 2 / 3 | 1 / 3 | 0 / 3 | — | [试听](public/assets/calls/alliescarrier.wav) |
+| 盟军 | 航母 | 2 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliescarrier.wav) |
 | 盟军 | 游骑兵 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesrifle.wav) |
 | 盟军 | 导弹兵 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesrocket.wav) |
 | 盟军 | 侦察车 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesscout.wav) |
 | 盟军 | 主战坦克 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliestank.wav) |
-| 盟军 | 榴炮 | 0 / 3 | 0 / 3 | 0 / 3 | — | 仅英文字幕 |
+| 盟军 | 榴炮 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/alliesarty.wav) |
 | 盟军 | 矿车 | 3 / 3 | 3 / 3 | 3 / 3 | 2 / 3 | [试听](public/assets/calls/alliesharvester.wav) |
 | 盟军 | 直升机 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/alliesheli.wav) |
 | 苏军 | 工程师 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietengineer.wav) |
-| 苏军 | 自爆兵 | 0 / 3 | 0 / 3 | 0 / 3 | — | 仅英文字幕 |
+| 苏军 | 自爆兵 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietsaboteur.wav) |
 | 苏军 | 磁暴坦克 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietteslaTank.wav) |
 | 苏军 | 自爆车 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietblastCar.wav) |
 | 苏军 | 辐射兵 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietradTrooper.wav) |
-| 苏军 | 迫击炮兵 | 0 / 3 | 0 / 3 | 0 / 3 | — | 仅英文字幕 |
-| 苏军 | 喷火卫兵 | 0 / 3 | 0 / 3 | 0 / 3 | — | 仅英文字幕 |
-| 苏军 | 电弧禁卫 | 3 / 3 | 3 / 3 | 1 / 3 | — | [试听](public/assets/calls/sovietcommando.wav) |
+| 苏军 | 迫击炮兵 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietmortar.wav) |
+| 苏军 | 喷火卫兵 | 3 / 3 | 2 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietheavy.wav) |
+| 苏军 | 电弧禁卫 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietcommando.wav) |
 | 苏军 | 基地车 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | [试听](public/assets/calls/sovietmcv.wav) |
 | 苏军 | 破城坦克 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietassault.wav) |
 | 苏军 | 高炮车 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietaa.wav) |
@@ -46,7 +46,7 @@
 | 苏军 | 导弹舰 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietdestroyer.wav) |
 | 苏军 | 战列舰 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietcruiser.wav) |
 | 苏军 | 登陆船 | 3 / 3 | 3 / 3 | 3 / 3 | 2 / 3 | [试听](public/assets/calls/soviettransport.wav) |
-| 苏军 | 重潜艇 | 3 / 3 | 3 / 3 | 0 / 3 | — | [试听](public/assets/calls/sovietsubmarine.wav) |
+| 苏军 | 重潜艇 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietsubmarine.wav) |
 | 苏军 | 重航母 | 3 / 3 | 3 / 3 | 3 / 3 | — | [试听](public/assets/calls/sovietcarrier.wav) |
 | 苏军 | 卫兵 | 3 / 3 | 2 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietrifle.wav) |
 | 苏军 | 火箭兵 | 3 / 3 | 3 / 3 | 2 / 3 | — | [试听](public/assets/calls/sovietrocket.wav) |

@@ -178,10 +178,14 @@ async function run(){
     await guest.press('all')
     await guest.press('beacon')
     await guest.page.waitForSelector('#radio:not([hidden])')
+    await guest.page.waitForSelector('#toast:not([hidden])')
     const fits=await guest.page.evaluate(()=>{
       const rect=id=>document.querySelector(id).getBoundingClientRect()
-      const a=rect('#radio'),b=rect('#toast'),c=rect('#orders'),d=rect('#quick')
-      return a.right<=b.left&&b.right<=rect('#view').right&&b.bottom<c.top&&c.left>d.right
+      const view=rect('#view')
+      const blocks=['#radio','#toast','#orders','#quick'].map(rect)
+      const apart=(a,b)=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top
+      return blocks.every((a,i)=>a.width>0&&a.height>0&&a.left>=view.left&&a.right<=view.right&&
+        a.top>=view.top&&a.bottom<=view.bottom&&blocks.slice(i+1).every(b=>apart(a,b)))
     })
     assert.ok(fits,'small screen subtitles, hints and commands must not overlap')
     await guest.press('pause');await guest.press('exit');await guest.press('leave')

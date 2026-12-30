@@ -6,7 +6,7 @@ import {contact} from './contact.js'
 import {updateMission} from './missions.js'
 import {missionHud} from './story.js'
 import {COUNTRIES,allowedSpecial,countryOf} from './countries.js'
-import {acceptsTarget,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, canProduce, step, command, SUPPORT, canSupport, defFor, productionRate, queueFor, side, allied, expansionSite, superFor} from './sim.js'
+import {acceptsTarget,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, canProduce, step, command, SUPPORT, canSupport, expeditionLiftLock, defFor, productionRate, queueFor, side, allied, expansionSite, superFor} from './sim.js'
 import {MINIATURES,drawIcon} from './sprites.js'
 import {icon, button} from './icons.js'
 import {teamColors,teamName,slotName} from './livery.js'
@@ -14,7 +14,7 @@ import {World,clamp,project,building} from './world.js'
 import {Minimap} from './minimap.js'
 import {EdgeScroll} from './edges.js'
 import {createOrePillars,cornerPoint,isLand} from './map.js'
-import {sound,settings,radio,respond,stopRadio,stopCombat} from './audio.js'
+import {warmRole,sound,settings,radio,respond,stopRadio,stopCombat} from './audio.js'
 
 
 const $=id=>document.getElementById(id)
@@ -50,7 +50,7 @@ const queueNames={build:'建造',defense:'防御',unit:'步兵',vehicle:'载具'
 const rallyTypes=['barracks','factory','airfield','shipyard']
 const tabFor=type=>types.defense.includes(type)?'defense':queueFor(type)
 const multiplier=n=>Number(n.toFixed(2))+'×'
-const names={demolish:'破障',paradrop:'伞降',load:'接兵',unload:'登陆',follow:'跟随',expand:'展开',rush:'抢站',attackMove:'突击',guard:'警戒',stop:'停止',patrol:'巡逻',move:'移动',rally:'集结',sell:'出售',repair:'维修',harvest:'采矿',close:'取消',box:'框选'}
+const names={route:'路线',undoPoint:'撤点',demolish:'破障',paradrop:'伞降',load:'接兵',unload:'登陆',follow:'跟随',expand:'展开',rush:'抢站',attackMove:'突击',guard:'警戒',stop:'停止',patrol:'巡逻',move:'移动',rally:'集结',sell:'出售',repair:'维修',harvest:'采矿',close:'取消',box:'框选'}
 export const clock=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>(''+n).padStart(2,'0')).join(':')
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 const center=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2})
@@ -141,8 +141,21 @@ export class Battle {
       line.lastElementChild.insertAdjacentHTML('beforebegin','<button class="manage" data-act="queueList" data-value="'+k+'" title="管理'+queueNames[k]+'队列" aria-label="管理'+queueNames[k]+'队列">'+icon('roster')+'</button>')
     }
     this.openQueue(null)
+    // A tap outside the order sheet dismisses it. Keep the canvas pointer
+    // alive so a drag or pinch still pans the map without giving an order.
     this.listen(window,'pointerdown',e=>{
-      if(this.queueOpen&&!e.target.closest('#queueList,#queues'))this.openQueue(null)
+      this.dismissPointer=null
+      if(!this.queueOpen||e.target.closest('#queueList,#queues'))return
+      this.openQueue(null)
+      // Explicit HUD buttons still respond normally. Only the map would
+      // otherwise interpret the same dismissal as a second military order.
+      if(e.target===this.world.canvas)this.dismissPointer=e.pointerId
+    },{capture:true})
+    this.listen(window,'click',e=>{
+      if(this.dismissPointer==null||!e.detail)return
+      this.dismissPointer=null
+      e.preventDefault()
+      e.stopPropagation()
     },{capture:true})
     this.connect()
     this.catalog('build')
@@ -170,13 +183,19 @@ export class Battle {
   release(){
     this.edges?.release()
     this.ctrlHeld=false
-    this.touchCard=null;this.draggingCatalog=false
+    this.groupPress=null;this.touchCard=null;this.draggingCatalog=false
     this.inertia=null;this.interacting=false
     $('gesture').hidden=true
     this.pointers.clear();this.keys.clear();this.drag=this.box=this.pinch=this.pointer=null
     clearTimeout(this.hold);clearTimeout(this.holdHint);clearTimeout(this.groupHold);clearTimeout(this.itemHold)
   }
   get me(){return this.g.players[this.player]}
+  dismissReady(line,id){
+    const notice=this.readyNotice
+    if(notice?.line!==line||notice.id!==id)return
+    if($('toast').textContent===notice.text)$('toast').hidden=true
+    this.readyNotice=null
+  }
   readyFor(line){
     const first=this.me[line+'Queue']?.[0]
     return (line==='build'||line==='defense')&&first?.progress===1?first.type:null
@@ -280,6 +299,7 @@ export class Battle {
     if(!item||this.refunding.has(item.id))return
     if(index===0&&this.place&&key===queueFor(this.place))this.place=this.ghost=null
     if(this.issue({kind:'cancel',queue:key,index,itemId:item.id})){
+      this.dismissReady(key,item.id)
       if(this.send)this.refunding.set(item.id,{queue:key,until:performance.now()+3500})
       const d=this.def(item.type)
       const text=(this.send?'申请撤销 ':'已撤销 ')+d.name+' · 退款 $'+d.cost
@@ -311,9 +331,10 @@ export class Battle {
     $('placement').hidden=!block
     $('orders').hidden=$('quick').hidden=block
     $('quick').querySelector('[data-act=box]').classList.toggle('active',this.mode==='box')
-    const key=[this.place,this.mode,e?.id,units.length,!!e?.repairing,e&&building(e)&&['attack','demolish'].includes(e.order)].join('/')
+    const key=[this.place,this.mode,e?.id,e?.missionLabel,units.length,!!e?.repairing,e&&building(e)&&['attack','demolish'].includes(e.order)].join('/')
     if(key!==this.orderKey){
       this.orderKey=key
+      $('orders').scrollLeft=0
       if(block){
         $('placement').innerHTML=landing?'<strong>登陆 · 指定陆地</strong>'+button('chart','地图','map')+button('confirm','登陆','check')+button('close','取消'):support?`<strong>${support.name} · ${support.friendlyFire?'半径 '+support.radius+' 格':'选择目标'}</strong>`+button('confirm','确认','check')+button('close','取消'):`<strong>${this.def(this.place).name} · 选择空地</strong>`+button('confirm','部署','check')+button('close','取消')
       }else if(!e){
@@ -328,21 +349,22 @@ export class Battle {
         }else if(units.every(u=>u.type==='engineer'))actions=['stop']
         else if(units.every(u=>u.type==='harvester')) actions=['harvest','stop']
         else if(units.length===1&&e.type==='transport')actions=['load','unload','follow','stop']
-        else if(units.length===1&&e.type==='mcv')actions=['expand','guard','stop']
+        else if(units.length===1&&e.type==='mcv')actions=e.missionProtected?['guard','stop']:['expand','guard','stop']
         else actions=units.every(u=>DEFS[u.type].naval||DEFS[u.type].flying)?['attackMove','patrol','guard','stop']:['rush','attackMove','patrol','guard','stop']
         if(units.some(u=>this.def(u.type).range&&!this.def(u.type).airOnly)){
           actions.push('demolish')
         }
-        $('orders').innerHTML=`<div class="summary"><b>${units.length===1?this.def(e.type).name:`已选择 ${units.length}`}</b><small></small></div>`+
-          [...actions,'close'].map(a=>button(a,a==='repair'&&e.repairing?'停止维修':names[a],a==='rush'?'tower':a==='paradrop'?'drop':a)).join('')
+        if(!building(e))actions=this.mode==='route'?['route','undoPoint','stop']:[...actions,'route']
+        $('orders').innerHTML=`<div class="summary"><b>${units.length===1?(e.missionProtected?icon('convoy')+(e.missionLabel||'任务车'):this.def(e.type).name):`已选择 ${units.length}`}</b><small></small></div>`+
+          [...actions,'close'].map(a=>button(a,a==='route'&&this.mode==='route'?'完成':a==='repair'&&e.repairing?'停止维修':names[a],a==='rush'?'tower':a==='paradrop'?'drop':a)).join('')
         for(const btn of $('orders').querySelectorAll('button')){
-          const hint={attackMove:'突击 · 点地沿途交战，点敌锁定攻击 (E)',demolish:'破障 · 只攻击树木或桥面',guard:'警戒 · 留守并响应附近建筑求援 (G)',stop:'停止 · 取消当前指令 (X)'}[btn.dataset.act]
+          const hint={route:'路线 · 追加路点或点友军护送 (Shift + R)',undoPoint:'撤回最后一个路点',attackMove:'突击 · 点地沿途交战，点敌锁定攻击 (E)',demolish:'破障 · 只攻击树木或桥面',guard:'警戒 · 留守并响应附近建筑求援 (G)',stop:'停止 · 取消当前指令 (X)'}[btn.dataset.act]
           if(hint)btn.title=hint
         }
         $('orders').querySelector(`[data-act="${this.mode}"]`)?.classList.add('active')
       }
     }
-    if(units.length===1&&e.type==='mcv'){
+    if(units.length===1&&e.type==='mcv'&&!e.missionProtected){
       this.site=expansionSite(this.g,e)
       const btn=$('orders').querySelector('[data-act=expand]')
       if(btn)btn.classList.toggle('can-expand',!!this.site)
@@ -358,6 +380,8 @@ export class Battle {
       buttons.querySelector('[data-act=unload]')?.classList.toggle('can-expand',used>0&&e.order!=='loading')
       return
     }
+    if(units.length===1&&el&&e.missionProtected)return label(el,'护送 · '+Math.ceil(e.hp)+'/'+maxHp(this.g,e))
+    if(units.length===1&&el&&e.unloadBlocked)return label(el,'无路卸货')
     if(units.length===1&&e.type==='engineer'&&el)return label(el,e.order==='engineer'?'赶赴抢修':'点受损建筑或桥')
     if(units.length===1&&e.type==='submarine'&&el)return label(el,e.revealedUntil>this.g.time?'暴露 '+Math.ceil(e.revealedUntil-this.g.time)+' 秒':'潜航 · 鱼雷')
     if(units.length===1&&e.type==='carrier'&&el){
@@ -381,9 +405,10 @@ export class Battle {
     }
     this.cards=[...$('catalog').querySelectorAll('[data-act=produce]')]
     this.cards.forEach((el,i)=>{
-      if(i>8){el.title='生产'+this.def(el.dataset.value).name;return}
-      el.title='Alt + '+(i+1)+' · 生产'+this.def(el.dataset.value).name
-      el.insertAdjacentHTML('beforeend','<kbd>'+(i+1)+'</kbd>')
+      if(i>9){el.title='生产'+this.def(el.dataset.value).name;return}
+      const digit=(i+1)%10
+      el.title='Alt + '+digit+' · 生产'+this.def(el.dataset.value).name
+      el.insertAdjacentHTML('beforeend','<kbd>'+digit+'</kbd>')
     })
     $('catalog').scrollTop=0
     this.focusCard=this.tab==='vehicle'?'tank':this.tab==='navy'?'destroyer':this.tab==='defense'&&this.g.superWeapons!==false?'superweapon':types[tab][0]
@@ -391,9 +416,18 @@ export class Battle {
     this.lastHUD=-200
     this.hud()
   }
+  productionReason(type,why){
+    const d=this.def(type)
+    if(why==='资金不足')return '资金不足 · 还差 $'+Math.ceil(d.cost-this.me.money)
+    if(typeof why!=='string'||!why.startsWith('需要'))return why
+    const mine=this.mine
+    const missing=[d.producer||'hq',...d.requires].filter(t=>
+      !(this.g.mission?.supply&&t==='refinery')&&!mine.some(e=>e.type===t&&e.hp>0))
+    return missing.length?'需要'+missing.map(t=>this.def(t).name).join('、'):why
+  }
   showInfo(type,hint=false,y=0){
     const d=this.def(type),rate=productionRate(this.g,this.player,type)
-    const ok=canProduce(this.g,this.player,type)
+    const ok=this.productionReason(type,canProduce(this.g,this.player,type))
     const key=[type,rate,ok].join('/')
     if(!hint&&key===this.intelKey)return
     const data=`${Math.round(10*d.time/(rate||1))/10} 秒${rate&&rate!==1?' · '+multiplier(rate):''}${d.power?' · 电力 '+(d.power>0?'+':'')+d.power:''}`
@@ -412,12 +446,13 @@ export class Battle {
     this.focusCard=type
     const why=canProduce(this.g,this.player,type)
     if(why===true&&this.issue({kind:building?'build':'train',type})){
+      if(!building)warmRole(this.faction,type)
       sound('click')
       const el=this.cards.find(b=>b.dataset.value===type)
       if(el&&!this.reduced)el.animate?.([{outline:'2px solid #ffed87',outlineOffset:'-2px'},{outline:'2px solid transparent',outlineOffset:'-2px'}],{duration:230})
     }else if(why!==true){
       if(why==='资金不足')radio('money',1)
-      this.toast(why+' · '+this.def(type).name)
+      this.toast(this.productionReason(type,why)+' · '+this.def(type).name)
       sound('warn')
     }
     this.hud()
@@ -451,7 +486,10 @@ export class Battle {
     const ids=new Set(mine.map(e=>e.id))
     for(const n of this.selected)if(!ids.has(n))this.selected.delete(n)
     $('findFerry').hidden=!mine.some(u=>u.type==='transport')
-    $('findMCV').hidden=!mine.some(u=>u.type==='mcv')
+    const stranded=mine.find(u=>u.unloadBlocked)
+    if(stranded&&!this.harvestBlocked)this.toast('矿车无路卸货 · 打开矿厂入口或另建矿厂',3400)
+    this.harvestBlocked=!!stranded
+    $('findMCV').hidden=!mine.some(u=>u.type==='mcv'&&!u.missionProtected)
     for(const el of $('groups').querySelectorAll('[data-act=group]')){
       const n=el.dataset.value
       const count=this.groups[n]?.filter(i=>ids.has(i)).length||0
@@ -481,23 +519,25 @@ export class Battle {
     label($('energy'),energy)
     if(energy!==this.energy){
       $('charge').style.setProperty('--level',energy+'%')
-      if(this.energy<60&&energy>=60){radio('charged');this.toast('空投就绪 · 在视野内投送坦克和步兵')}
+      if(this.energy<60&&energy>=60&&!expeditionLiftLock(g,this.player,'drop')){radio('charged');this.toast('空投就绪 · 在视野内投送坦克和步兵')}
       if(this.energy<80&&energy>=80){sound('ready');this.toast('弹幕就绪 · 瞄准敌军集结处')}
       this.energy=energy
     }
     for(const el of $('support').querySelectorAll('[data-act=support]')){
-      const kind=el.dataset.value, d=SUPPORT[kind],available=energy>=d.cost
+      const kind=el.dataset.value,d=SUPPORT[kind],lock=expeditionLiftLock(g,this.player,kind)
+      const available=!lock&&energy>=d.cost
       if(kind!=='super'){
-        const wait=secondsTo(d.cost,me.charge,rate)
-        label(el.querySelector('small'),wait?wait+'秒':'就绪')
-        el.classList.toggle('boosted',rate===3&&!available)
-        const title=supportTip(d,me.charge,rate)+(kind==='drop'?' (Z)':' (C)')
+        const wait=secondsTo(d.cost,me.charge,rate),lifts=kind==='drop'?g.mission?.supply?.lifts:null
+        const status=lock?(lock.includes('首令')?'首令后':'无架次'):wait?wait+'秒':lifts!=null?'余'+lifts+'次':'就绪'
+        label(el.querySelector('small'),status)
+        el.classList.toggle('boosted',!lock&&rate===3&&!available)
+        const title=lock||supportTip(d,me.charge,rate)+(lifts!=null?' · 余 '+lifts+' 架次':'')+(kind==='drop'?' (Z)':' (C)')
         if(el.title!==title)el.title=title
       }
       el.classList.toggle('active',kind===this.mode)
       el.classList.toggle('available',available)
       el.classList.toggle('unavailable',!available)
-      el.style.setProperty('--fill',Math.min(1,energy/d.cost))
+      el.style.setProperty('--fill',lock?0:Math.min(1,energy/d.cost))
     }
     const battery=mine.find(e=>e.type==='superweapon'),ultimate=$('ultimate')
     ultimate.hidden=!battery
@@ -531,12 +571,17 @@ export class Battle {
       this.controlScore=[us,them]
     }
     for(const line of ['build','defense']){
-      const next=this.readyFor(line)
-      if(next&&this.completed[line]!==next){
-        this.toast(this.def(next).name+'已就绪 · 点右栏“部署”选择位置')
-        sound('ready');radio('building',1)
+      const next=this.readyFor(line),id=next&&me[line+'Queue'][0].id
+      if(this.completed[line]!==id){
+        this.dismissReady(line,this.completed[line])
+        if(next){
+          const text=this.def(next).name+'已就绪 · 点右栏“部署”选择位置'
+          this.readyNotice={line,id,text}
+          this.toast(text)
+          sound('ready');radio('building',1)
+        }
+        this.completed[line]=id
       }
-      this.completed[line]=next
     }
     const ready=this.readyFor(this.line)
     if(this.place&&this.place!==this.readyFor(queueFor(this.place)))this.place=this.ghost=null
@@ -550,8 +595,11 @@ export class Battle {
       label(line.querySelector('b'),summary)
       label(line.querySelector('em'),speed&&speed!==1?multiplier(speed):'')
       line.querySelector('em').classList.toggle('slow',speed<1)
-      line.querySelector('[data-act=queue]').title=summary+' · '+(speed?multiplier(speed):'需要生产建筑')
-      label(line.querySelector('span'),item?(deploy?'部署':Math.floor(item.progress*100)+'%'):k==='navy'&&!speed?(g.seed===3?'陆战':'需船坞'):'空闲')
+      const struck=item&&!speed&&mine.some(e=>e.type===this.def(item.type).producer&&e.hp>0&&e.disabledUntil>g.time)
+      const halted=(!item||speed||deploy)?'':struck?'雷击停产':'缺厂'
+      line.classList.toggle('halted',!!halted)
+      line.querySelector('[data-act=queue]').title=summary+' · '+(speed?multiplier(speed):struck?'雷击停产，恢复后自动继续':'需要生产建筑')
+      label(line.querySelector('span'),item?(deploy?'部署':halted||Math.floor(item.progress*100)+'%'):k==='navy'&&!speed?(g.seed===3?'陆战':'需船坞'):'空闲')
       line.querySelector('i').style.width=(item?.progress||0)*100+'%'
       line.lastElementChild.disabled=!item
       const manage=line.querySelector('.manage')
@@ -566,13 +614,25 @@ export class Battle {
     }
     for(const el of this.cards){
       const t=el.dataset.value, q=queue.filter(i=>i.type===t&&!this.refunding.has(i.id)).length
-      const locked=canProduce(g,this.player,t)!==true&&t!==ready
+      const reason=t===ready?true:canProduce(g,this.player,t),locked=reason!==true
       el.classList.toggle('waiting',!!queue.length&&queue[0].type!==t)
       el.classList.toggle('ready',t===ready)
       el.classList.toggle('locked',locked)
-      el.querySelector('.lock').hidden=!locked||q>0
+      const state=reason==='资金不足'?'funds':reason==='生产队列已满'?'full':
+        reason==='已达部队上限'?'cap':locked&&reason.startsWith('需要')?'tech':locked?'lock':'open'
+      const shortage=state==='funds'?Math.ceil(this.def(t).cost-me.money):0
+      const key=reason+'/'+shortage
+      if(el.requirement!==key){
+        el.requirement=key
+        el.dataset.limit=state
+        const tile=el.querySelector('.lock')
+        tile.innerHTML=icon(state==='tech'?'build':'lock')
+        const price=el.querySelector('.item-name small')
+        label(price,state==='full'?'队列满':state==='cap'?'兵力满':shortage?'差$'+shortage:'$'+this.def(t).cost)
+        el.setAttribute('aria-description',locked?this.productionReason(t,reason):'')
+      }
+      el.querySelector('.lock').hidden=q>0||state!=='lock'&&state!=='tech'
       const cross=el.nextElementSibling
-      if(!cross.hidden&&!q)el.guardUntil=performance.now()+450
       cross.hidden=!q
       el.querySelector('.count').hidden=!q
       label(el.querySelector('.count'),t===ready?(q>1?'部署 '+q:'部署'):q)
@@ -581,7 +641,7 @@ export class Battle {
       if(!sweep.hidden){
         const fraction=current.type===t?current.progress:0
         sweep.style.setProperty('--angle',(360*fraction).toFixed(2)+'deg')
-        label(sweep,current.type===t?Math.floor(fraction*100)+'%':'排队')
+        label(sweep,current.type===t?(productionRate(g,this.player,t)?Math.floor(fraction*100)+'%':'暂停'):'排队')
       }
       el.querySelector('.mark').hidden=t!==ready
     }
@@ -665,10 +725,21 @@ export class Battle {
   }
 
   button(key,value){
+    // Choosing another command dismisses the temporary squad picker, so
+    // its panel cannot cover the next command's feedback.
+    if(key!=='all'&&key!=='branch')$('detachments').hidden=true
     if(['base','beacon','alarm','group','close','expand','dockyard','queue','support'].includes(key))this.follow=null
     const w=this.world
     this.inertia=null
     switch(key){
+      case 'route':
+        if(!this.selection.length||building(this.selection[0])||this.place)return
+        this.mode=this.mode==='route'?null:'route'
+        if(this.mode)this.toast('点地追加路线 · 点友军跟随 · 完成后继续行军',3800)
+        this.orders();return
+      case 'undoPoint':
+        if(this.mode==='route')this.issue({kind:'undoPoint',ids:[...this.selected]})
+        return
       case 'national':{
         const nation=COUNTRIES[this.country]
         const {special,tech}=nation
@@ -774,7 +845,7 @@ export class Battle {
         return
       }
       case 'locateMCV':{
-        const trucks=this.mine.filter(u=>u.type==='mcv')
+        const trucks=this.mine.filter(u=>u.type==='mcv'&&!u.missionProtected)
         if(!trucks.length)return this.toast('工厂可生产两栖基地车')
         const mcv=trucks[(trucks.findIndex(u=>this.selected.has(u.id))+1)%trucks.length]
         this.place=this.ghost=null
@@ -785,6 +856,7 @@ export class Battle {
       }
       case 'expand':{
         const mcv=this.selection.find(u=>u.type==='mcv')
+        if(mcv?.missionProtected)return this.toast((mcv.missionLabel||'任务车')+'需护送，无法展开')
         if(!mcv)return this.toast('选中一辆基地车后可展开')
         const site=expansionSite(this.g,mcv)
         if(!site)return this.toast('请将基地车驶上陆地 · 需要 4×4 空地')
@@ -824,6 +896,8 @@ export class Battle {
       case 'support':{
         const d=value==='super'?this.super:SUPPORT[value]
         if(!d)return
+        const lock=expeditionLiftLock(this.g,this.player,value)
+        if(lock){this.toast(lock);return sound('warn')}
         if(value==='super'){
           const ok=canSupport(this.g,this.player,'super',36,36)
           if(ok!==true){this.toast(ok+' · '+d.name);return sound('warn')}
@@ -833,7 +907,13 @@ export class Battle {
         }
         this.aim=this.place=this.ghost=null
         this.mode=this.mode===value?null:value
-        if(this.mode)this.toast(d.desc)
+        if(this.mode){
+          const zone=this.g.control&&this.me.dropZone
+          const lift=value==='drop'||value==='paradrop'
+          const note=lift&&zone?.until>this.g.time?' · 上次投送区恢复中，请选 8 格外':
+            lift&&this.g.mission?.supply?' · 余 '+this.g.mission.supply.lifts+' 架次':''
+          this.toast(d.desc+note)
+        }
         this.orders();this.lastHUD=-1
         break
       }
@@ -917,8 +997,10 @@ export class Battle {
       this.toast(this.place==='shipyard'?'船坞至少覆盖 3 格水面 · 避开桥梁和其他建筑':'选在己方或队友建筑周围的空地')
       return
     }
-    if(this.issue({kind:'place',queue:queueFor(this.place),...p})){
-      if(!this.send)this.completed[queueFor(this.place)]=null
+    const line=queueFor(this.place)
+    if(this.issue({kind:'place',queue:line,...p})){
+      this.dismissReady(line,this.completed[line])
+      if(!this.send)this.completed[line]=null
       this.place=this.ghost=null
       this.orders()
       sound('deploy')
@@ -940,7 +1022,7 @@ export class Battle {
     }else if(!kind){
       if(target?.owner===this.player&&target.type==='transport'&&units.some(u=>seats(u.type)))return this.board(target,units)
       if(target&&!allied(target.owner,this.player,this.g))kind='attack'
-      else if(units.some(u=>u.type==='harvester')&&(target?.type==='refinery'||this.g.ores.some(o=>o.amount>0&&dist(o,p)<1.25)||this.pillars.some(o=>dist(o,p)<1.16)))kind='harvest'
+      else if(units.some(u=>u.type==='harvester')&&(target?.type==='refinery'||(this.world.fog?.ores??this.g.ores).some(o=>o.amount>0&&dist(o,p)<1.25)||this.pillars.some(o=>dist(o,p)<1.16)))kind='harvest'
       else if(building(units[0]))kind='rally'
       else kind='move'
     }
@@ -958,6 +1040,22 @@ export class Battle {
       if(units.some(u=>vehicle(u.type)))sound('diesel')
       this.mode=null
       this.orders()
+    }
+  }
+  waypoint(p,hit){
+    if(!valid(p,this.g.size))return this.toast('请选择地图内的位置')
+    if(hit&&!allied(hit.owner,this.player,this.g)){
+      this.mode=null
+      return this.order(p,hit)
+    }
+    const escort=hit&&!building(hit)
+    if(this.issue({kind:escort?'escort':'move',append:true,ids:[...this.selected],x:p.x,y:p.y,target:hit?.id})){
+      this.world.marks.push({...p,t:this.g.time,color:'#7ce7f6'})
+      if(escort){
+        this.mode=null
+        this.toast('护送 · '+(hit.missionLabel||defFor(this.g,hit.owner,hit.type).name)+' · 停止可解除')
+      }
+      this.answer('move');sound('order');this.orders()
     }
   }
   tap(p,touch,right,add,force=false,enemyId=null){
@@ -983,6 +1081,9 @@ export class Battle {
     }
     // Resolve the initial enemy in the current snapshot. Never convert a
     // vanished target into a move order or transfer it to the unit behind.
+    if(!force&&this.selected.size&&(this.mode==='route'||right&&add&&!this.mode)){
+      return this.waypoint(location,w.pick(p,touch))
+    }
     if(enemyId!=null){
       const target=this.g.entities.find(e=>e.id===enemyId&&e.hp>0)
       if(!target||!w.drawn.some(e=>e.id===enemyId)||allied(target.owner,this.player,this.g))
@@ -1058,7 +1159,7 @@ export class Battle {
       const digit=Number(code.slice(-1))
       if(e.ctrlKey||e.metaKey)return this.group(String(digit),true)
       if(e.altKey){
-        const type=this.catalogues[this.tab][digit-1]
+        const type=this.catalogues[this.tab][(digit||10)-1]
         if(type)this.produce(type)
         else this.toast('本栏没有该编号')
       }else if(e.shiftKey){
@@ -1099,6 +1200,11 @@ export class Battle {
       return
     }
     if(code==='KeyM'&&e.shiftKey&&this.canPing){e.preventDefault();return this.button('ping')}
+    if(code==='KeyR'&&e.shiftKey){
+      e.preventDefault()
+      if(!e.repeat)this.button('route')
+      return
+    }
     if(code==='KeyY'){
       e.preventDefault()
       if(this.alarm)this.button('alarm')
@@ -1168,7 +1274,8 @@ export class Battle {
       gain:touch&&pan?settings.touchSpeed:1})
     this.listen(c,'pointerdown',e=>{
       if(e.button>2)return
-      this.follow=null
+      const dismiss=this.dismissPointer===e.pointerId
+      if(!dismiss)this.follow=null
       e.preventDefault()
       c.setPointerCapture(e.pointerId)
       const p=point(e),touch=e.pointerType!=='mouse'
@@ -1178,7 +1285,9 @@ export class Battle {
       this.pointers.set(e.pointerId,p)
       clearHold()
       if(this.pointers.size>=2)return beginPinch()
-      const d=this.drag=drag(p,e.timeStamp,touch,e.button===1||touch&&this.mode!=='box')
+      const d=this.drag=drag(p,e.timeStamp,touch,dismiss||e.button===1||touch&&this.mode!=='box')
+      if(dismiss){d.braking=true;return}
+      d.startedAt=e.timeStamp
       d.add=e.shiftKey;d.right=e.button===2;d.braking=braking
       d.force=!touch&&d.right&&e.ctrlKey
       if(!this.place&&(!this.mode||this.mode==='attackMove')&&this.selected.size&&e.button!==1){
@@ -1244,6 +1353,7 @@ export class Battle {
       d.moved=true
       if(d.precise)this.precisionTarget(p)
       else if(d.pan){
+        this.follow=null
         const dx=d.p.x-p.x,dy=d.p.y-p.y
         const dt=clamp(e.timeStamp-d.time,4,90),weight=1-Math.exp(-dt/32)
         d.vx+=(dx*1000/dt-d.vx)*weight
@@ -1268,7 +1378,7 @@ export class Battle {
       this.interacting=false
       const d=this.drag
       this.box=this.drag=null
-      if(!d||d.precise||d.toggled||e.type!=='pointerup'||d.braking&&!d.moved)return
+      if(!d||d.precise||d.toggled||e.type!=='pointerup')return
       // Mobile browsers can coalesce a quick swipe into just down and up.
       // Apply the missing displacement and never issue a tap-to-move order.
       if(d.touch&&d.pan){
@@ -1279,12 +1389,21 @@ export class Battle {
         }
         if(d.moved&&(dx||dy))w.pan(dx*d.gain,dy*d.gain)
       }
+      if(d.braking&&!d.moved)return
       if(d.moved&&d.pan&&d.touch&&settings.touchInertia&&!this.reduced&&e.timeStamp-d.time<65){
         // Flick detection stays in physical screen pixels. Apply the user's
         // camera speed only after distinguishing a flick from a slow drag.
         const speed=Math.hypot(d.vx,d.vy),k=Math.min(d.gain,2100/speed)*settings.touchInertia
         if(speed>155)this.inertia={x:d.vx*k,y:d.vy*k}
       }else if(d.moved&&!d.pan&&!this.place&&!SUPPORT[this.mode]&&this.mode!=='unload'){
+        if(d.touch){
+          d.p=point(e)
+          if(Math.abs(d.a.x-d.p.x)<7||Math.abs(d.a.y-d.p.y)<7){
+            if(!this.mode&&e.timeStamp-d.startedAt>=650&&dist(d.a,d.p)<7&&this.selection.length&&
+                !building(this.selection[0])&&!w.pick(d.p,true))this.waypoint(w.from(d.p),null)
+            return
+          }
+        }
         const list=this.mine.filter(u=>{
           if(building(u))return false
           const p=w.to(u);p.y-=(DEFS[u.type].flying?58:11)*w.zoom
@@ -1344,13 +1463,30 @@ export class Battle {
     }
     this.listen(small,'pointerdown',e=>{small.setPointerCapture(e.pointerId);moveMap(e)})
     this.listen(small,'pointermove',e=>{if(e.buttons===1&&small.hasPointerCapture(e.pointerId))w.cam=project(this.mini.point(e.clientX,e.clientY))})
-    this.listen($('groups'),'pointerdown',e=>{
-      const key=e.target.closest('button')?.dataset.value
-      if(!key)return
+    const groups=$('groups')
+    this.listen(groups,'pointerdown',e=>{
+      const button=e.target.closest('[data-act=group]')
+      if(!button||!e.isPrimary||e.button!==0)return
+      const key=button.dataset.value
       this.skipGroup=null
-      this.groupHold=setTimeout(()=>{this.group(key,true);this.skipGroup=key},450)
+      const press=this.groupPress={id:e.pointerId,key,p:point(e),rect:button.getBoundingClientRect()}
+      this.groupHold=setTimeout(()=>{
+        if(this.groupPress!==press)return
+        this.groupPress=null
+        this.group(key,true)
+        this.skipGroup=key
+      },450)
     })
-    for(const event of ['pointerup','pointercancel'])this.listen(window,event,()=>{clearTimeout(this.groupHold);clearTimeout(this.itemHold)})
+    const groupMotion=e=>{
+      const press=this.groupPress
+      if(!press||e.pointerId!==press.id)return
+      const r=press.rect
+      if(e.type==='pointermove'&&dist(press.p,point(e))<=10&&e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom)return
+      if(e.type!=='pointerup'||dist(press.p,point(e))>10)this.skipGroup=press.key
+      this.groupPress=null
+      clearTimeout(this.groupHold)
+    }
+    for(const event of ['pointermove','pointerup','pointercancel'])this.listen(window,event,groupMotion,{capture:true})
     const cat=$('catalog')
     const card=e=>e.target.closest('[data-act="produce"]')
     this.listen(cat,'pointerover',e=>{
@@ -1365,21 +1501,23 @@ export class Battle {
     })
     // A progress overlay can appear between down and up. Route the gesture
     // to the original tile, independently of animation, focus and click count.
+    // Pointer actions are committed once on release. The browser may
+    // retarget the following synthetic click to a newly visible cancel key.
+    // Keyboard and screen-reader clicks (detail === 0) still reach app.js.
+    this.listen(cat,'click',e=>{
+      if(!e.detail||!e.target.closest('.production-card'))return
+      e.preventDefault()
+      e.stopPropagation()
+    },{capture:true})
     this.listen(cat,'pointerdown',e=>{
-      const el=card(e)
+      const cancel=e.target.closest('[data-act=cancelOne]'),el=cancel||card(e)
       if(!el||!e.isPrimary)return
-      const type=el.dataset.value
-      if(e.button===2){
-        return this.cancelOne(type)
-      }
+      const type=cancel?el.dataset.item:el.dataset.value
+      if(e.button===2)return this.cancelOne(type)
       if(e.button!==0)return
-      if(el.guardUntil>performance.now()){
-        const rect=el.getBoundingClientRect()
-        if(e.clientX>rect.right-Math.min(34,rect.width*.48)&&e.clientY<rect.top+Math.min(34,rect.height*.49))return
-      }
-      const d=this.touchCard={el,p:point(e),id:e.pointerId,touch:e.pointerType==='touch',scroll:cat.scrollTop}
+      const d=this.touchCard={el,cancel,type,p:point(e),id:e.pointerId,touch:e.pointerType==='touch',scroll:cat.scrollTop}
       el.setPointerCapture(e.pointerId)
-      if(e.pointerType!=='mouse'){
+      if(!cancel&&e.pointerType!=='mouse'){
         clearTimeout(this.itemHold)
         this.itemHold=setTimeout(()=>{
           if(this.touchCard!==d)return
@@ -1411,8 +1549,10 @@ export class Battle {
         sound('click')
         return
       }
-      if(d.dragged||dist(d.p,point(e))>14)return
-      this.produce(d.el.dataset.value)
+      if(d.dragged||dist(d.p,point(e))>14||Math.abs(cat.scrollTop-d.scroll)>5)return
+      if(d.cancel){
+        if(!d.cancel.hidden){this.cancelOne(d.type);sound('click')}
+      }else this.produce(d.type)
     })
   }
   warn(point,message,seconds){

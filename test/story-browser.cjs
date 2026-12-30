@@ -119,7 +119,7 @@ async function play(browser,url,width,height,side,id){
         for(let i=0;i<1200&&!g.mission.replyBy;i++){step(g);updateMission(g,.05)}
       },[first,second])
       await p.waitForSelector('#storyHud.decision')
-      await press('wires')
+      await p.waitForSelector('.fork')
       await shot('decision')
       await press('flankOrder','0')
       assert.equal(await p.evaluate(()=>window.gaming().g.mission.route),0)
@@ -134,7 +134,7 @@ async function play(browser,url,width,height,side,id){
         if(!g.mission.replyBy)throw Error('Missing dispatch')
       })
       await p.waitForSelector('#storyHud.decision')
-      await press('wires')
+      await p.waitForSelector('.fork')
       assert.equal(await p.locator('[data-act=flankOrder]').count(),2)
       await shot('decision')
       const time=await p.evaluate(()=>window.gaming().g.time)
@@ -156,7 +156,7 @@ async function play(browser,url,width,height,side,id){
       })
       await p.waitForSelector('.intercept')
       const pausedAt=await p.evaluate(()=>window.gaming().g.time)
-      assert.ok(await p.evaluate(()=>window.gaming().g.mission.replyBy-window.gaming().g.time>58))
+      assert.ok(await p.evaluate(()=>window.gaming().g.mission.replyBy===true))
       await p.waitForTimeout(160)
       assert.equal(await p.evaluate(()=>window.gaming().g.time),pausedAt)
       await shot('intercept')
@@ -264,6 +264,58 @@ async function closing(browser,url,side,width,height){
     console.log('PASS',side,'archive and ending')
   }finally{await p.close()}
 }
+async function requisition(browser,root){
+  const page=await browser.newPage({viewport:{width:667,height:320},hasTouch:true,isMobile:true})
+  try{
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    page.setDefaultTimeout(7000)
+    await page.route('**/app.js',async route=>{
+      const r=await route.fetch()
+      await route.fulfill({response:r,body:await r.text()+'\nwindow.gaming=()=>battle;'})
+    })
+    const press=(action,value)=>page.locator('[data-act="'+action+'"]'+(value?'[data-value="'+value+'"]':'')+':visible').first().tap()
+    await page.goto(root)
+    await press('campaign')
+    await press('front','west')
+    await press('chapter','britain')
+    await press('challenge','hard')
+    await page.locator('.stock-link').tap()
+    const text=await page.locator('#dialog').innerText()
+    assert.match(text,/截击机（需要研究所）/)
+    assert.match(text,/直升机（差 \$140）/)
+    await press('back')
+    await press('launch')
+    await page.locator('#skipCinema').tap()
+    await page.waitForFunction(()=>window.gaming()?.g.time>.2)
+    await page.evaluate(async()=>{
+      const g=window.gaming().g,{step,command}=await import('./sim.js'),{updateMission}=await import('./missions.js')
+      const ids=g.entities.filter(e=>e.owner===0&&e.type==='aa').map(e=>e.id)
+      command(g,0,{kind:'attackMove',ids,...g.mission.intercept})
+      for(let i=0;i<1900&&!g.mission.replyBy;i++){step(g);updateMission(g,.05)}
+    })
+    await page.waitForSelector('.wire-teams')
+    const before=await page.evaluate(()=>window.gaming().me.money)
+    await page.locator('.wire-teams input[value=workshop]').check()
+    await press('back')
+    assert.equal(await page.evaluate(()=>window.gaming().me.money),before)
+    await press('wires')
+    await page.locator('.wire-teams input[value=shield]').check()
+    assert.equal(await page.locator('#dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+    if(process.env.PREVIEW_DIR)await page.screenshot({path:path.join(process.env.PREVIEW_DIR,'field-teams.png')})
+    await press('flankOrder','0')
+    assert.deepEqual(await page.evaluate(()=>{const b=window.gaming();return [b.me.money,b.g.mission.supply.receipts[0].name,b.g.mission.supply.lifts]}),[before-480,'防空班',2])
+    await press('wires')
+    await press('goMarker','-1')
+    assert.ok(await page.evaluate(()=>{
+      const b=window.gaming()
+      return b.selected.size===5&&b.g.mission.supply.receipts[0].ids.every(id=>b.selected.has(id))
+    }))
+    assert.deepEqual(errors,[])
+    console.log('PASS 667 hard air command, delayed choice and paid reserve')
+  }finally{await page.close()}
+}
+
 ;(async()=>{
  const {createLanServer}=await import('../server.js')
  const server=createLanServer()
@@ -273,6 +325,7 @@ async function closing(browser,url,side,width,height){
  try{
    browser=await (process.env.BROWSER==='webkit'?webkit:chromium).launch({headless:true,channel:process.env.CHANNEL})
    const root='http://127.0.0.1:'+server.address().port+'/'
+   await requisition(browser,root)
    await closing(browser,root,'east',568,320)
    await closing(browser,root,'west',1024,768)
    for(const row of [[1366,768,'west','dunkirk'],[568,320,'west','dunkirk'],[568,320,'east','stalingrad'],[844,390,'west','normandy'],[1024,768,'east','berlin'],[812,375,'east','moscow'],[667,375,'west','rhine'],[844,390,'east','dnieper'],[1024,768,'west','arnhem']]){
