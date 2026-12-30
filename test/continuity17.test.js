@@ -51,7 +51,7 @@ test('The same fogged harvest order draws the same course whether the unseen opp
       const g=createGame({seed,ai:false}),truck=pick(g,'harvester')
       if(idle)issue(g,pick(g,'harvester',1),'stop')
       const point={x:g.size-7.5,y:22.5}
-      tick(g,680)
+      tick(g,20*70)
       assert.equal(visible(g,0,point.x,point.y),false)
       assert.equal(!!g.ores.find(a=>a.x===point.x&&a.y===point.y).amount,idle)
       issue(g,truck,'harvest',point)

@@ -23,15 +23,17 @@ async function check(browser,url){
     const {World,project}=await import('./world.js')
     const {spawn,createGame}=await import('./sim.js')
     const {bridgeSpans}=await import('./demolition.js')
+    const {createMission}=await import('./missions.js')
     const {settings}=await import('./audio.js')
     const canvas=document.querySelector('canvas')
     let world
     window.scene=mode=>{
       world?.destroy()
-      const seed={snow:6,dust:3}[mode]||1
-      const start={bridge:0,tracks:98,downpour:49,night:186,snow:99,dust:16,stress:182}[mode]
-      const g=createGame({seed,ai:false,factions:['allies','soviet']})
-      const b={g,send:()=>{},selected:new Set(),reduced:false}
+      const base=mode==='night'||mode==='daylight'
+      const start={bridge:0,tracks:98,downpour:49,night:156,daylight:186,snow:99,dust:16,stress:182}[mode]
+      const g=mode==='night'?createMission('ardennes'):createGame({seed:{snow:6,dust:3}[mode]||1,ai:false,factions:['allies','soviet']})
+      const {seed}=g
+      const b={g,send:g.mission?null:()=>{},selected:new Set(),reduced:false}
       const w=world=new World(canvas,g,0)
       window.data={w,g,b,settings}
       // The camera team sees the entire controlled test scene.
@@ -45,7 +47,7 @@ async function check(browser,url){
       g.events=[]
       if(convoy){g.entities=[];g.ores=[]}
       const move=[]
-      if(mode==='night'){
+      if(base){
         const hq=g.entities.find(e=>e.type==='hq'&&!e.owner)
         Object.assign(focus,project(hq));focus.y-=46
         for(let i=0;i<3;i++)move.push(spawn(g,0,'tank',hq.x+3+i*1.6,hq.y+2-i*.4))
@@ -67,7 +69,7 @@ async function check(browser,url){
             e.x=centre.x+(i%2?.42:-.42)
             e.y=centre.y+1.3+i*1.85-t*2.24
             e.angle=-Math.PI/2
-          }else if(mode==='night'){
+          }else if(base){
             e.x=anchor[i].x+.34*t;e.y=anchor[i].y-1.67*t
             e.angle=-1.37
           }else if(mode==='stress'){
@@ -97,7 +99,7 @@ async function check(browser,url){
     const jpeg=await p.evaluate(()=>document.querySelector('canvas').toDataURL('image/jpeg',.952))
     fs.writeFileSync(path.join(process.env.PREVIEW_DIR,name+'.jpg'),Buffer.from(jpeg.split(',')[1],'base64'))
   }
-  for(const mode of ['bridge','downpour','tracks','night','snow','dust']){
+  for(const mode of ['bridge','downpour','tracks','night','daylight','snow','dust']){
     await p.evaluate(x=>window.scene(x),mode)
     const counts=await p.evaluate(()=>{
       for(let i=0;i<70;i++)window.paintAt(i*.05)
@@ -106,6 +108,31 @@ async function check(browser,url){
     console.log(mode,counts)
     if(mode==='tracks'){assert.ok(counts[0]>50);assert.ok(counts[1]>=2)}
     await save(mode)
+    const sky=await p.evaluate(()=>window.data.w.sky)
+    if(mode==='night')assert.equal(sky.night,1)
+    else assert.equal(sky.night+sky.sun,0)
+    if(mode==='daylight'){
+      assert.equal(sky.wet,1)
+      // Same frame as the former midnight downpour. Compare actual canvas
+      // luminance against clear weather to catch stacked dark overlays.
+      const ratio=await p.evaluate(()=>{
+        const {w,settings}=window.data
+        const brightness=()=>{
+          const {width,height}=w.c.canvas
+          const {data}=w.c.getImageData(0,0,width,height)
+          let sum=0
+          for(let i=0;i<data.length;i+=16)sum+=data[i]*.21+data[i+1]*.72+data[i+2]*.07
+          return sum
+        }
+        const rain=brightness()
+        settings.weather='day'
+        window.paintAt(3.5)
+        settings.weather='auto'
+        return rain/brightness()
+      })
+      console.log('Storm brightness vs clear sky',ratio)
+      assert.ok(ratio>.85)
+    }
   }
   const report=await p.evaluate(async()=>{
     window.scene('stress')
@@ -121,7 +148,7 @@ async function check(browser,url){
     const p95=a=>a.sort((x,y)=>x-y)[Math.floor(a.length*.95)].toFixed(1)
     return {prints:n,frame95:p95(frames),draw95:p95(costs),fps:Math.round(1000*frames.length/frames.reduce((a,b)=>a+b,0))}
   })
-  console.log('60 moving vehicles in a night storm',report)
+  console.log('60 moving vehicles in a daytime storm',report)
   assert.ok(report.prints>1500&&report.prints<=(mobile?2600:4800))
   assert.deepEqual(errors,[])
   await save('stress')

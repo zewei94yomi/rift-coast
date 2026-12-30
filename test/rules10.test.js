@@ -35,7 +35,7 @@ test('no-super AI skips the weapon, continues expansion and builds a navy',()=>{
   const g=createGame({seed:4,ai:'normal',superWeapons:false})
   g.entities.find(e=>e.owner===0&&e.type==='hq').hp=1e8
   const built=new Set()
-  for(let i=0;i<6600;i++){
+  for(let i=0;i<20*600;i++){
     step(g)
     if(i%10)continue
     for(const e of g.entities)if(e.owner===1)built.add(e.type)

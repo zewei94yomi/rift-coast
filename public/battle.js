@@ -6,7 +6,7 @@ import {contact} from './contact.js'
 import {updateMission} from './missions.js'
 import {missionHud} from './story.js'
 import {COUNTRIES,allowedSpecial,countryOf} from './countries.js'
-import {acceptsTarget,activeDropZones,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, wallPlan, canProduce, step, command, SUPPORT, canSupport, expeditionLiftLock, defFor, productionRate, producerTypes as rallyTypes, productionSite, productionCostWarning, queueFor, side, allied, expansionSite, superFor,phaseFor,phasePreview,phaseReady,PHASE_TIME} from './sim.js'
+import {repairProblem,repairCost,acceptsTarget,activeDropZones,DEFS, DEFENSE, maxHp, population, occupiedSeats, boardingParty, landingPoint, seats, canPlace, wallPlan, canProduce, step, command, SUPPORT, canSupport, expeditionLiftLock, defFor, productionRate, producerTypes as rallyTypes, productionSite, productionCostWarning, queueFor, side, allied, expansionSite, superFor,phaseFor,phasePreview,phaseReady,PHASE_TIME} from './sim.js'
 import {MINIATURES,drawIcon} from './sprites.js'
 import {icon, button} from './icons.js'
 import {teamColors,teamName,slotName} from './livery.js'
@@ -337,7 +337,9 @@ export class Battle {
     return false
   }
   orders(){
-    const units=this.selection,e=units[0],support=this.mode==='super'?this.super:SUPPORT[this.mode],landing=this.mode==='unload'&&e?.type==='transport',block=!!this.place||!!support||landing
+    const maintaining=this.mode==='maintenance'
+    $('maintenance').setAttribute('aria-pressed',String(maintaining))
+    const units=this.selection,e=units[0],support=this.mode==='super'?this.super:SUPPORT[this.mode],landing=this.mode==='unload'&&e?.type==='transport',block=maintaining||!!this.place||!!support||landing
     if(!e&&!block&&this.mode!=='box'){
       if(this.mode==='unload')this.chart(false)
       this.mode=null
@@ -353,7 +355,9 @@ export class Battle {
       this.orderKey=key
       $('orders').scrollLeft=0
       if(block){
-        if(this.mode==='phase'){
+        if(maintaining){
+          $('placement').innerHTML='<strong>点建筑付费维修 · 再点停修</strong>'+button('close','退出')
+        }else if(this.mode==='phase'){
           const first=this.faction==='allies'&&!this.phaseFrom
           const prompt=this.faction==='soviet'?'铁幕 · 选保护区':first?'① 选传送区':'② 选落点'
           $('placement').innerHTML='<strong>'+prompt+'</strong>'+button('chart','地图','map')+
@@ -834,6 +838,13 @@ export class Battle {
     const w=this.world
     this.inertia=null
     switch(key){
+      case 'maintenance':
+        this.follow=this.phaseFrom=this.phaseRisk=this.aim=this.place=this.ghost=null
+        this.openQueue(null)
+        this.mode=this.mode==='maintenance'?null:'maintenance'
+        this.orders()
+        if(this.pointer)contact(this,this.pointer)
+        return
       case 'route':
         if(!this.selection.length||building(this.selection[0])||this.place)return
         this.mode=this.mode==='route'?null:'route'
@@ -1090,7 +1101,7 @@ export class Battle {
         this.orders()
         return
       case 'confirm':
-        if(this.mapDrag)return
+        if(this.mapDrag||this.mode==='maintenance')return
         if(this.mode==='unload')return this.disembark(this.aim||(this.pointer?w.from(this.pointer):null))
         if(SUPPORT[this.mode])return this.cast(this.aim||(this.pointer?w.from(this.pointer):null))
         if(!this.ghost){this.toast('轻点基地附近的空地预览');break}
@@ -1312,6 +1323,21 @@ export class Battle {
     const w=this.world, location=w.from(p)
     if(touch)contact(this,p,true)
     if(right&&(this.place||this.mode&&!(this.mode==='attackMove'&&enemyId!=null))){this.cancel();return}
+    if(this.mode==='maintenance'){
+      // Units standing in a doorway must not steal a repair tap.
+      const e=w.pick(p,touch,true),reason=repairProblem(this.g,this.player,e)
+      if(reason){if(!touch||!e)this.toast(reason,1100);return}
+      const active=!e.repairing
+      if(this.issue({kind:'repair',ids:[e.id],active})){
+        sound('order')
+        const name=defFor(this.g,e.owner,e.type).name
+        const message=!active?'已停修':e.disabledUntil>this.g.time?'停机结束后维修':
+          this.me.money<repairCost(this.g,e)?'资金不足 · 到账后自动续修':e.owner===this.player?'维修中':'正在为队友维修'
+        w.marks.push({x:e.x,y:e.y,t:this.g.time,color:active?'#76ffbb':'#ffbc73'})
+        this.toast(name+' · '+message,1200)
+      }
+      return
+    }
     if(this.mode==='unload'){
       if(!touch)return this.disembark(location)
       this.aim=location
@@ -1454,6 +1480,7 @@ export class Battle {
       if(!e.repeat)this.button('route')
       return
     }
+    if(code==='KeyH'&&e.shiftKey){e.preventDefault();return this.button('maintenance')}
     if(code==='KeyB'&&e.shiftKey){
       e.preventDefault()
       if(!this.place&&!SUPPORT[this.mode])this.button('primary')
@@ -1538,7 +1565,7 @@ export class Battle {
       this.pointers.set(e.pointerId,p)
       clearHold()
       if(this.pointers.size>=2)return beginPinch()
-      const d=this.drag=drag(p,e.timeStamp,touch,dismiss||e.button===1||touch&&this.mode!=='box')
+      const d=this.drag=drag(p,e.timeStamp,touch,dismiss||e.button===1||this.mode==='maintenance'||touch&&this.mode!=='box')
       if(dismiss){d.braking=true;return}
       d.startedAt=e.timeStamp
       d.boxMode=this.mode==='box'&&e.button===0

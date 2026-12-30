@@ -24,7 +24,7 @@ for (const seed of [1,2,4,5,6,7]) {
     issue({kind:'stop',ids:[target.id]})
 
     const carried=new Set(), landed=new Set(), actions=new Set()
-    for (let tick=0;tick<5500 && actions.size<5;tick++) {
+    for (let tick=0;tick<20*480 && actions.size<5;tick++) {
       step(g)
       if (tick%4) continue
       for (const e of g.entities) {

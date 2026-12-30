@@ -41,9 +41,10 @@ test('seen formations change actual purchases and firing lines only on normal an
 })
 
 // No resource injection, synthetic troops or time jumps. Both sides start
-// with the same bank. Issue one mass attack after two lines have ramped up.
+// on the same high-funds preset to buy 40+ troops before the first wave
+// even with the slower mine cycle. Attack once both lines have ramped up.
 test('a normal defender can stop a double-factory mixed push and keep the HQ',()=>{
-  const g=createGame({seed:3,ai:'normal',superWeapons:false,countries:['usa','ussr']})
+  const g=createGame({seed:3,ai:'normal',startFunds:'high',superWeapons:false,countries:['usa','ussr']})
   const s=saveSimulation(g).state.brains[0]
   const p=g.players[0]
   assert.equal(p.money,g.players[1].money)

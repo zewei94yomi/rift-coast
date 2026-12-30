@@ -209,3 +209,29 @@ test('LAN burst purchases report exact shortfalls for the refused items without 
   await advance(.2)
   assert.equal(host.game.players[owner].money,left)
 })
+
+test('LAN allies can sponsor repair without affecting the owner’s funds or cancelling on duplicate clicks',async t=>{
+  const {host,ally,rival,advance}=await room(t)
+  const tank=own(host,'tank'),base=own(host,'hq')
+  await host.send({kind:'forceAttack',ids:[tank.id],target:base.id})
+  await advance(1.6)
+  await host.send({kind:'stop',ids:[tank.id]})
+  await advance(.4)
+  const order={kind:'repair',ids:[base.id],active:true}
+  const before=find(ally,base.id).hp
+  assert.ok(before<defFor(host.game,0,'hq').hp)
+  const wallet=p=>p.game.players[p.info.owner].money
+  const cash=[wallet(host),wallet(ally)]
+  assert.equal(await rival.send(order),false)
+  assert.equal(await ally.send({...order,active:'no'}),false)
+  assert.equal(await ally.send(order),true)
+  assert.equal(await ally.send(order),true)
+  await advance(.2)
+  assert.equal(find(host,base.id).hp,before+16)
+  assert.equal(wallet(host),cash[0])
+  assert.ok(wallet(ally)<cash[1])
+  assert.equal(await ally.send({...order,active:false}),true)
+  await advance(.6)
+  assert.equal(find(ally,base.id).hp,before+16)
+  assert.equal(find(host,base.id).repairing,false)
+})

@@ -1,8 +1,15 @@
-# 裂岸行动 · RIFT COAST 19.0
+# 裂岸行动 · RIFT COAST 19.1
 
 原创网页即时战略游戏。可游玩两条单人剧情战役、单人挑战电脑，或在同一局域网双人至九人对战、组队打电脑。手机和 iPad 请横屏使用。
 
 [直接游玩](https://zewei94yomi.github.io/rift-coast/)　·　[下载局域网版](https://github.com/zewei94yomi/rift-coast/archive/refs/heads/main.zip)　·　[网页离线指南](PAGES.md)
+
+## 19.1 常昼、联机视野与维修
+
+- **战场光照**　单人遭遇战和局域网各地图全天保持白昼。天气仍会变化。开局能看到己方和队友的基地，已探索区域始终可见。缺少联机视野更新时，主地图和小地图都会根据己方与队友当前的位置补上视野。
+- **联机开局**　普通房间默认关闭中继站。开关由房主控制，关闭后再战和断线重连仍然关闭。「据点争夺」依赖中继站，选「基地歼灭」可关闭。主机程序和网页版本必须相同。若页面提示不匹配，请核对房主发来的网址和端口。
+- **经济与科技**　遭遇战和局域网里，双方采满一车金矿或彩矿需要 8 个游戏秒，往返时间另计。金矿每车 $300，彩矿 $600。战役沿用剧本采矿节奏。常规电脑仍然会尽早建兵营、工厂和防线，最早 2 分 30 秒开始建雷达、3 分 20 秒建研究所、4 分 25 秒建战略超武。兵力、资金和战况还会影响实际时间。
+- **连续维修**　点战场上方的扳手或按 Shift + H，逐栋点选受损的己方或队友建筑，包括围墙、船坞和防御塔。点选者按实际修复量付费，资金不足会等待到账。满血后自动停修。再点一次可单独停修，右键、Esc 或「退出」只收起扳手。桥梁仍由工程师修复。
 
 ## 19.0 时空与铁幕
 
@@ -43,7 +50,7 @@
 - **行军**　Shift 加右键追加路点，点友军护送。触屏点「路线」后在战场或小地图选点。「撤点」删除末段，「跳过」只处理受阻的部队。断桥时可以等待工兵修桥。坦克「突击」会停车接战再推进，普通移动则边走边打。
 - **海陆空**　争夺模式各空投区域分别冷却 35 游戏秒。电脑会截击侧投、调护航舰和选登陆点，久攻不下时尝试改道和调炮。岸上运输船不再吸引潜艇鱼雷。高炮能反击在射程边缘投弹的战机。矿车会绕过封闭矿区，无路时报警。
 - **触屏**　小地图拖动按松手位置瞄准。框选时手指轻触空地不会调走部队。左手平移时右手仍可生产。战场边的定位栏可收起，保留已存编队。建筑与防御同时就绪时按名称区分，点卡片右上角叉号可退一件。
-- **联机**　急停会清除本队尚未发出的过时路线，不跨过生产和取消。请房主和队员统一使用 19.0。局域网默认端口仍为 8088。
+- **联机**　急停会清除本队尚未发出的过时路线，不跨过生产和取消。请房主和队员统一使用 19.1。局域网默认端口仍为 8088。
 
 ## 15.0 雾中交锋
 
@@ -67,7 +74,7 @@
 - 河岸有芦苇、碎石与浪花，水流绕过桥墩。山岩、林地、积雪和公路按战区绘制。桥面受损后出现破口，红灯亮起。工程师修桥后恢复通行。
 - 天色按 288 个游戏秒循环。雨雪、沙尘与风力随地图和时间变化。夜行车辆点亮车灯，断电的建筑会熄灯。天气不改变视野、伤害和移动速度。
 - 炮弹按实际落点留下弹坑，坦克转向时有双排履带印。弹坑最多保留 260 个游戏秒，履带最多 82 秒，拥挤时先清除较早的痕迹。这些痕迹只存在于本机当前画面记录中，重连后不补绘历史。
-- 「游戏设置 → 环境」默认「动态」。选「精简」保留天色变化，减少雨雪、树影和光束。选「常昼」固定日间光线，关闭天气。两种选择都只影响本机，手机可在对局中切换。
+- 「游戏设置 → 环境」默认「动态」。选「精简」减少雨雪、树影和光束。选「晴天」关闭天气，战役也固定日间光线。环境设置只影响本机，手机可在对局中切换。
 
 ## 13.0 炮火与废墟
 
@@ -115,7 +122,7 @@
 - macOS 双击 `start.command`，Windows 双击 `start.bat`，浏览器会自动打开。
 - 也可在项目目录运行 `npm start` 或 `node server.js`，再打开 [本机游戏页面](http://localhost:8088/)。
 
-默认端口为 **8088**。启动器会复用此端口上正在运行的同版本服务。如果端口已被其他程序或旧版本占用，启动器会提示冲突，不会自动改端口。让旧版对局先打完，再关闭旧服务并启动新版。
+默认端口为 **8088**。启动器会复用此端口上正在运行的同版本服务。如果端口已被其他程序或旧版本占用，启动器会提示冲突，不会自动改端口。如需同时保留原房间，macOS 可以双击「启动8089.command」另开新版，让所有玩家用新地址和端口 8089 加入。不同端口的房间和本地存档相互独立。
 
 游戏期间请保持服务器终端开启。按 Ctrl+C 可停止服务，当前房间和对局会随之清除。请通过服务器地址打开游戏，直接双击 `index.html` 无法启动联机服务。
 
@@ -320,7 +327,7 @@
 
 在项目目录运行 `npm test`。使用 `npm run build:pages` 创建静态发布目录，使用 `npm run test:pages` 验证静态部署和离线游玩。单独验证联机可运行 `node --test test/network*.test.js`。联机测试会在本机回环地址的随机端口启动临时服务器，连接最多九个客户端并在结束后关闭。
 
-单独执行 `npm run test:phase` 会验证鼠标与触屏的两段定位、技能释放、画面和音效。安装 Playwright 后可用 `npm run test:ui` 串联全部浏览器检查。可用 `npm run test:touch17` 验证双手操作、编队和瞄准，`npm run test:resume` 验证上一局存档及再战。可用 `npm run test:gestures` 验证触屏和路线，用 `npm run test:checkpoint` 验证存档和续战。可单独执行 `npm run test:vision`（视野边界、雷达和探索记录）、`npm run test:environment`（昼夜、风雨、桥面、履带和 60 辆车移动）、`npm run test:combat`（炮火、空袭、音效时序、结算与 72 单位交火）、 `npm run test:front`（撤单、界面、安全区、目标及电台）、`npm run test:models`（模型与阵营）、 `npm run test:field`（战况、横屏边距、切栏、生产与锁定）、`npm run test:campaign`（战役简报、任务、支援、结算与纪录）、`npm run test:touch`（拖图与惯性）、`npm run test:countries`（九国及随机国家、电脑配置、专属装备与触屏操作）、`npm run test:land`（大图与多人编组）、`npm run test:bridges`（破障、断桥和工程师）和 `npm run test:specialists`（双队列部署、伞降、联光塔和伤害数值）。其他检查包括 `npm run test:force`（强攻和误触保护）、`npm run test:edges`（边缘滚屏）、`npm run test:browser`（键鼠、触控、同阵营对战）、`npm run test:squad`（四人自由组队、标记、重赛）、`npm run test:input`（键盘生产和触屏选兵）、`npm run test:coop`（双人对两台电脑与断线恢复）、`npm run test:industry`（两阵营生产与取消退款）、`npm run test:fleet`（舰艇出港、基地车过河展开）、`npm run test:landing`（三张大地图中的接兵与登陆）和 `npm run test:operations`（连点、逐件撤单、四线、超武）。部分用例使用临时测试页面快速进入后期战场，正式网页无调试入口。脚本会另开临时本地服务器，不接触现有对局。开发环境若有 Playwright 和它的 Chromium，运行 `npm run test:browser`。使用系统 Chrome 时可在 macOS / Linux 运行 `CHANNEL=chrome npm run test:browser`。如已安装 Playwright 的 WebKit，执行 `BROWSER=webkit npm run test:browser`。游戏本身和普通单元测试无需 Playwright。
+`npm run test:coral` 检查两名真人与两台电脑在珊瑚天堑切换开局规则，`npm run test:visibility` 覆盖大地图视野和联机数据缺失恢复，`npm run test:repair` 验证连续维修的键鼠和触屏操作。单独执行 `npm run test:phase` 会验证鼠标与触屏的两段定位、技能释放、画面和音效。安装 Playwright 后可用 `npm run test:ui` 串联全部浏览器检查。可用 `npm run test:touch17` 验证双手操作、编队和瞄准，`npm run test:resume` 验证上一局存档及再战。可用 `npm run test:gestures` 验证触屏和路线，用 `npm run test:checkpoint` 验证存档和续战。可单独执行 `npm run test:vision`（视野边界、雷达和探索记录）、`npm run test:environment`（昼夜、风雨、桥面、履带和 60 辆车移动）、`npm run test:combat`（炮火、空袭、音效时序、结算与 72 单位交火）、 `npm run test:front`（撤单、界面、安全区、目标及电台）、`npm run test:models`（模型与阵营）、 `npm run test:field`（战况、横屏边距、切栏、生产与锁定）、`npm run test:campaign`（战役简报、任务、支援、结算与纪录）、`npm run test:touch`（拖图与惯性）、`npm run test:countries`（九国及随机国家、电脑配置、专属装备与触屏操作）、`npm run test:land`（大图与多人编组）、`npm run test:bridges`（破障、断桥和工程师）和 `npm run test:specialists`（双队列部署、伞降、联光塔和伤害数值）。其他检查包括 `npm run test:force`（强攻和误触保护）、`npm run test:edges`（边缘滚屏）、`npm run test:browser`（键鼠、触控、同阵营对战）、`npm run test:squad`（四人自由组队、标记、重赛）、`npm run test:input`（键盘生产和触屏选兵）、`npm run test:coop`（双人对两台电脑与断线恢复）、`npm run test:industry`（两阵营生产与取消退款）、`npm run test:fleet`（舰艇出港、基地车过河展开）、`npm run test:landing`（三张大地图中的接兵与登陆）和 `npm run test:operations`（连点、逐件撤单、四线、超武）。部分用例使用临时测试页面快速进入后期战场，正式网页无调试入口。脚本会另开临时本地服务器，不接触现有对局。开发环境若有 Playwright 和它的 Chromium，运行 `npm run test:browser`。使用系统 Chrome 时可在 macOS / Linux 运行 `CHANNEL=chrome npm run test:browser`。如已安装 Playwright 的 WebKit，执行 `BROWSER=webkit npm run test:browser`。游戏本身和普通单元测试无需 Playwright。
 
 ## 文件与素材
 

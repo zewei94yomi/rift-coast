@@ -37,6 +37,7 @@ test('last economic building keeps a commander alive, while a live MCV, walls an
   const g=createGame({seed:4,ai:false})
   const barracks=construct(g,0,'barracks'),factory=construct(g,0,'factory')
   const turret=construct(g,0,'turret'),wall=construct(g,0,'wall')
+  until(g,()=>g.players[0].money>=defFor(g,0,'mcv').cost,'saved enough for a mobile base')
   issue(g,0,{kind:'train',type:'mcv'})
   until(g,()=>own(g,0,'mcv'),'mobile construction vehicle ready')
   const mcv=own(g,0,'mcv')

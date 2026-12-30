@@ -249,7 +249,7 @@ test('AI uses a navy, forward base and a charged superweapon if a fortified oppo
   const g=createGame({seed:4,ai:'normal'})
   get(g,'hq').hp=1e8
   const uses=new Set()
-  for(let i=0;i<6500;i++) {
+  for(let i=0;i<20*600&&uses.size<3;i++) {
     step(g)
     if(i%10) continue
     if(get(g,'destroyer',1))uses.add('navy')

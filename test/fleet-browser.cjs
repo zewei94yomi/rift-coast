@@ -90,6 +90,10 @@ async function verify(browser,url,touch) {
     await build('barracks',touch?'105/185':'90/155',-220,157)
     await build('factory',touch?'165/185':'145/155',140,197)
     await press('tab','vehicle')
+    // Keep medium opening funds. Slower deliveries can leave the commander
+    // short after buying two ships and a factory. Wait for real deposits.
+    const enough=()=>Number(document.getElementById('money').textContent.replace(/[^0-9]/g,''))>=5000
+    await page.waitForFunction(enough,null,{timeout:95000})
     await press('produce','mcv')
     await visible('#line-vehicle:not(.empty)')
     await page.locator('#line-vehicle.empty[hidden]').waitFor({state:'attached'})

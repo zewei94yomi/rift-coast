@@ -14,11 +14,24 @@ export function oreReport(previous,ores,inSight){
 }
 
 export class Survey extends Grid {
-  reveal(game,player,bits=this.known){
-    for(const e of game.entities){
-      if(e.hp>0&&allied(e.owner,player,game))this.circle(e,sightFor(game,e),bits)
+  reveal(game,player,bits=this.known,scans){
+    // LAN frames replace entity objects. Cache the last geometry, bounded
+    // by active sensors. Changing order only causes an extra circle fill.
+    let index=0
+    const scan=(e,r)=>{
+      if(scans){
+        const prior=scans[index]??={}
+        index++
+        if(prior.x===e.x&&prior.y===e.y&&prior.r===r)return
+        prior.x=e.x;prior.y=e.y;prior.r=r
+      }
+      this.circle(e,r,bits)
     }
-    if(!game.beacon?.disabled&&game.beacon?.owner===side(player,game))this.circle(game.beacon,BEACON_SIGHT,bits)
+    for(const e of game.entities){
+      if(e.hp>0&&allied(e.owner,player,game))scan(e,sightFor(game,e))
+    }
+    if(!game.beacon?.disabled&&game.beacon?.owner===side(player,game))scan(game.beacon,BEACON_SIGHT)
+    if(scans)scans.length=index
   }
 }
 
@@ -55,6 +68,7 @@ export class FogLayer extends Survey {
     super(game.size)
     this.player=player
     this.revision=0
+    this.scans=[]
     this.painted=new Uint32Array(this.known.length)
     this.canvas=document.createElement('canvas')
     this.canvas.width=this.canvas.height=this.width
@@ -74,10 +88,13 @@ export class FogLayer extends Survey {
   update(game){
     const lit=radarOnline(game,this.player)
     const relay=!game.beacon?.disabled&&game.beacon?.owner===side(this.player,game)
-    const chart=explorationFor(game,this.player)
+    const incoming=explorationFor(game,this.player)
+    const chart=incoming?.width===this.width&&incoming.known?.length===this.known.length?incoming:null
+    const remote=game.oreReport||!!game.chart
+    const prior=this.version
     const refresh=this.tick===undefined
     const changes=refresh||chart!==this.chart||chart?.version!==this.chartVersion
-    if(!chart&&game.exploration&&game.exploration!==this.restored){
+    if(!chart?.version&&game.exploration&&game.exploration!==this.restored){
       this.restore(game.exploration)
       this.restored=game.exploration
     }else if(!changes&&this.source===game&&game.time===this.tick&&game.entities===this.entities&&
@@ -93,23 +110,21 @@ export class FogLayer extends Survey {
     this.relay=relay
     this.revision++
     this.lit=lit
-    // The simulation records every tick, including terrain crossed between
-    // display frames. Detached previews acquire their own persistent chart.
-    if(!chart)this.reveal(game,this.player)
-    if(game.oreReport){
-      // Server snapshots already contain this team's exact contacts.
-      this.contacts=game.entities
-      this.ores=game.ores
-    }else{
-      const friendly=game.entities.filter(e=>e.hp>0&&allied(e.owner,this.player,game))
-      const sensors={...game,chart:chart??this,entities:friendly}
-      this.contacts=game.entities.filter(e=>e.hp>0&&spottedBy(sensors,this.player,e))
-      if(game.ores)this.ores=oreReport(this.ores,game.ores,o=>visible(sensors,this.player,o.x,o.y))
-    }
+    // An empty or stalled LAN chart cannot be the only source of sight.
+    // Union live friendly scans with the history and server deltas. Never
+    // interpolate a lost route or use an enemy contact to uncover terrain.
+    if(remote||!chart)this.reveal(game,this.player,this.known,this.scans)
+    if(changes||this.version!==prior)this.merge(changes?chart:null,refresh)
 
-    // Contacts and mineral amounts can change without opening a single
-    // new tile. In that case the terrain bitmap needs no further work.
-    if(chart&&!changes)return
+    // The host already culls enemies, but a missing terrain packet must not
+    // show a marker in the dark. Only narrow its list, never invent contacts.
+    const sensors={...game,chart:remote||!chart?this:chart,entities:game.oreReport?game.entities:
+      game.entities.filter(e=>e.hp>0&&allied(e.owner,this.player,game))}
+    this.contacts=game.entities.filter(e=>e.hp>0&&spottedBy(sensors,this.player,e))
+    if(game.oreReport)this.ores=game.ores
+    else if(game.ores)this.ores=oreReport(this.ores,game.ores,o=>visible(sensors,this.player,o.x,o.y))
+  }
+  merge(chart,refresh){
     const {painted,known,stride,width,mask,alpha,dirty,blocks}=this
     let first=width,last=-1,left=width,right=-1
     for(let i=0;i<known.length;i++){
@@ -124,9 +139,13 @@ export class FogLayer extends Survey {
       for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)dirty[y*blocks+x]=1
       first=Math.min(first,y0);last=Math.max(last,y1)
       left=Math.min(left,x0);right=Math.max(right,x1)
+      // Match Grid.restoreCentres without rescanning a 160×160 map on
+      // each incremental update. Local scans already keep exact centres.
+      const centreRow=chart&&row%scale===scale/2?Math.floor(row/scale)*(width/scale):-1
       while(diff){
         const bit=31-Math.clz32(diff)
         alpha[start+bit]=0
+        if(centreRow>=0&&(col+bit)%scale===scale/2)this.centres[centreRow+Math.floor((col+bit)/scale)]=1
         diff^=1<<bit
       }
     }

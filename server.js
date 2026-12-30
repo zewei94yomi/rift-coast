@@ -132,6 +132,10 @@ function validateOrder(input,size) {
     if (wallLinks!==undefined && (typeof wallLinks!=='string' || !/^[0-5]{4}$/.test(wallLinks))) return false;
     return {kind,queue,x,y,single,wallLinks};
   }
+  if (kind==='repair') {
+    if (input.active!==undefined && typeof input.active!=='boolean') return false;
+    return {kind,ids,active:input.active};
+  }
   if (kind==='demolish' || kind==='engineer' && target==null) {
     if (![x,y].every(n=>Number.isFinite(n) && n>=0 && n<size)) return false;
     return {kind,ids,x,y};
@@ -254,7 +258,7 @@ function configure(room, player, settings) {
   if (room.game) throw err(409, '开局后无法更改作战设置');
   const {mode, ai, faction, country, cpuCountry, seed, seat=player, team, bot, fleetStart, superWeapons, relay, startFunds, startForces} = settings;
   if (!options.length || options.some(k=>!['mode','ai','seed','faction','country','cpuCountry','team','seat','bot','fleetStart','superWeapons','relay','preset','startFunds','startForces'].includes(k)))
-    throw err(400, '未知房间设置');
+    throw err(400, '含有未知的房间选项，请房主与玩家确认版本一致后刷新');
   if (!host && (seat!==player || options.some(k=>!['faction','country','team','seat'].includes(k))))
     throw err(403, '仅房主可以更改其他席位、电脑和战场');
   if (mode!==undefined && !['custom','pvp','coop'].includes(mode)) throw err(400, '请选择对战模式');
@@ -543,6 +547,8 @@ export function createLanServer({ reconnectMs = 45_000 } = {}) {
 
   function handle(path, data, req, res) {
     let {code, token} = data;
+    if (['/api/create','/api/join','/api/live'].includes(path) && req.headers['x-rift-version']!==RULES_VERSION)
+      throw err(426, '页面与联机服务版本不符，请刷新页面后重新加入');
     if (path === '/api/create') {
       if (rooms.size >= 24) throw err(503, '房间已满，请稍后再试');
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -605,6 +611,11 @@ export function createLanServer({ reconnectMs = 45_000 } = {}) {
     }
     if (path === '/api/start') {
       if (id !== room.host) throw err(403, '仅房主可以开始对局');
+      const opening={relay:'中继站',startFunds:'开局资金',startForces:'开局兵力',superWeapons:'超级武器',fleetStart:'舰队'};
+      for(const [key,label] of Object.entries(opening)){
+        if(data[key]!==undefined && data[key]!==room[key])
+          throw err(409, label+'设置已改变，请核对后再开局');
+      }
       start(room,data.seed);
       return info(room,id);
     }
@@ -694,13 +705,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   server.once('error', async e => {
     // Double-clicking the launcher again should reuse a running game, without interrupting players.
-    if (e.code === 'EADDRINUSE' && process.argv.includes('--open')) {
+    if (e.code === 'EADDRINUSE') {
       try {
         const response = await fetch(`http://127.0.0.1:${port}/game.webmanifest`,
           {signal:AbortSignal.timeout(1800), redirect:'error'});
-        if (response.ok && response.headers.get('X-Rift-Version')===RULES_VERSION &&
-            (await response.json()).name === '裂岸行动 · RIFT COAST') {
-          return launch(`http://localhost:${port}/`);
+        if (response.ok && (await response.json()).name === '裂岸行动 · RIFT COAST') {
+          const running=response.headers.get('X-Rift-Version');
+          if (running!==RULES_VERSION) {
+            console.error(`端口 ${port} 仍在运行裂岸行动 ${running?'V'+running:'旧版'}，当前版本为 V${RULES_VERSION}。`);
+            console.error('请先结束进行中的对局，在原服务窗口按 Ctrl+C 停止，再启动新版并请所有玩家刷新页面。');
+            process.exitCode=1;
+            return;
+          }
+          if (process.argv.includes('--open')) return launch(`http://localhost:${port}/`);
         }
       } catch {}
     }

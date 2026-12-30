@@ -128,7 +128,7 @@ for (const seed of [8,9,10])test('map '+seed+': two allied AIs independently tra
   assert.deepEqual(g.players.slice(2).map(p=>p.charge),[44,44])
   let firstSupport=false
   const landed=new Set(),torpedoes=new Set(),strikes=new Set()
-  for (let frame=0;frame<20*230 && g.winner===null;frame++) {
+  for (let frame=0;frame<20*420 && g.winner===null;frame++) {
     step(g)
     if(!firstSupport&&g.strikes.some(a=>a.owner>=2&&a.kind!=='super')){
       assert.ok(g.time>=120)

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {skyAt} from '../public/weather.js'
+import {BATTLEFIELDS} from '../public/map.js'
 import {Imprints} from '../public/imprints.js'
 import {planRound} from '../public/engagement.js'
 
@@ -10,8 +11,27 @@ function shot(targetType='tank'){
   planRound(event,()=>false)
   return event
 }
-test('The same map and match clock reproduce the forecast, with daylight and local seasons',()=>{
-  for(const seed of [1,2,3,4,5,6,7,8,9,10,11,12,13,...Array.from({length:16},(_,i)=>i+101)]){
+test('Skirmish maps stay sunlit for every weather preference, even when loading a late snapshot',()=>{
+  for(let seed=1;seed<=BATTLEFIELDS.length;seed++){
+    for(const quality of ['auto','lite','day']){
+      let peak=0
+      for(let t=0;t<288;t++){
+        const w=skyAt(seed,t,quality)
+        assert.equal(w.night+w.sun,0)
+        assert.equal(w.dawn,false)
+        peak=Math.max(peak,w.squall)
+      }
+      assert.equal(peak,quality==='day'?0:1)
+      const late=skyAt(seed,288*25+156,quality,true,.4,false)
+      assert.equal(late.night+late.sun,0)
+    }
+  }
+  // The live match type takes precedence over the map for restored games.
+  assert.equal(skyAt(107,156,'auto',false,1,false).night,0)
+  assert.equal(skyAt(1,186,'auto',false,1,true).night,1)
+})
+test('Campaigns retain their full day cycle, deterministic weather and local seasons',()=>{
+  for(let seed=101;seed<=116;seed++){
     const samples=Array.from({length:288},(_,t)=>skyAt(seed,t))
     assert.deepEqual(samples[99],skyAt(seed,99))
     for(const k of ['night','sun','squall']){
@@ -28,8 +48,8 @@ test('Reduced motion disables flashes, wind and movement without changing the ma
   assert.equal(skyAt(1,46,'auto',true).flash,0)
   assert.equal(skyAt(1,100,'lite').lean,true)
   for(const t of [0,45,99,156,204,220,370]){
-    const calm=skyAt(1,t,'auto',true),day=skyAt(1,t,'day')
-    assert.equal(calm.night,skyAt(1,t).night)
+    const calm=skyAt(107,t,'auto',true),day=skyAt(107,t,'day')
+    assert.equal(calm.night,skyAt(107,t).night)
     assert.equal(calm.wind+calm.clock+day.night+day.sun+day.wet,0)
   }
 })

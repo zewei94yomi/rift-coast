@@ -49,7 +49,7 @@ for(const [id,{special}] of Object.entries(COUNTRIES))for(const seed of [5,11]){
     g.entities.find(e=>e.type==='hq'&&!e.owner).hp=1e8
     const built=new Set()
     let airborne=false
-    for(let tick=0;tick<4600;tick++){
+    for(let tick=0;tick<20*420;tick++){
       step(g)
       if(tick%5!==0)continue
       if(g.strikes.some(s=>s.owner===1&&s.kind==='paradrop'))airborne=true
@@ -74,7 +74,7 @@ for(const [id,event] of [['germany','shot'],['cuba','detonation'],['ussr','shot'
     const g=createGame({seed,ai:'normal',countries:['usa',id]})
     for(const e of g.entities)if(!e.owner&&DEFS[e.type].kind==='building')e.hp=1e8
     const type=COUNTRIES[id].special
-    for(let tick=0;tick<20*360;tick++){
+    for(let tick=0;tick<20*480;tick++){
       step(g)
       if(g.events.some(e=>e.owner===1&&e.type===type&&e.kind===event))return
     }

@@ -8,8 +8,10 @@ if ! command -v node >/dev/null || ! node -e 'process.exit(Number(process.versio
 fi
 port=${PORT:-8088}
 url="http://127.0.0.1:$port"
+rules=$(node --input-type=module -e "import {RULES_VERSION} from './public/version.js'; console.log(RULES_VERSION)") || exit 1
 game_ready() {
-  curl --noproxy '*' --max-time 2 -fsI "$url/game.webmanifest" | grep -iq '^X-Rift-Version: 15\.0[[:space:]]*$'
+  local running=$(curl --noproxy '*' --max-time 2 -fsI "$url/game.webmanifest" | awk 'tolower($1)=="x-rift-version:" {gsub(/\r/,"",$2); print $2}')
+  [[ -n "$rules" && "$rules" == "$running" ]]
 }
 if ! game_ready; then
   PORT="$port" node server.js &

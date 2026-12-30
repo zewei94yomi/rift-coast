@@ -8,13 +8,15 @@ const mod=(n,a)=>(n%a+a)%a
 
 // Derive the sky from simulation time. Pausing, reconnecting and jumping to
 // another sector never advance the forecast or change combat visibility.
-export function skyAt(seed,t,quality='auto',reduced=false,zoom=1){
+export function skyAt(seed,t,quality='auto',reduced=false,zoom=1,campaign=!!campaignMap(seed)){
   const theme=campaignMap(seed)?.theme??seed
   const snow=[6,9,13].includes(theme),arid=theme===3||theme===12
   const ash=[101,109,111,116].includes(seed)
   const fixed=quality==='day',still=reduced,lean=quality==='lite'||fixed||still
-  // Dawn at the start of a coastal landing, dusk in the burning cities.
-  const phase=mod(t+([101,105,114].includes(seed)?246:ash?102:(seed*13)%49),288)
+  // Only campaigns cycle through dawn, dusk and night. Skirmishes retain
+  // local weather, but cap the combined tint of clouds, rain and wet lights.
+  const phase=campaign?mod(t+([101,105,114].includes(seed)?246:ash?102:(seed*13)%49),288):0
+  const shade=campaign?1:.32
   const night=fixed?0:smooth((phase-116)/43)*smooth((251-phase)/49)
   const sun=fixed?0:wave(phase,110,48)+wave(phase,250,36)
   const cycle=mod(t+(seed*17)%121,143)
@@ -22,7 +24,7 @@ export function skyAt(seed,t,quality='auto',reduced=false,zoom=1){
   const wind=still?0:clamp(.25+.16*Math.cos(t*.105+seed)+.55*squall+.07*Math.sin(t*.51))
   const wet=arid||snow?0:squall
   const flash=lean?0:wet*(wave(cycle,63,.43)+.55*wave(cycle,80,.52))
-  return {zoom,night,sun,wet,wind,snow,arid,ash,cycle,flash,squall,reduced:still,lean,
+  return {zoom,night,sun,shade,wet,wind,snow,arid,ash,cycle,flash,squall,reduced:still,lean,
     dawn:phase>200,fixed,clock:still?0:t}
 }
 
@@ -78,7 +80,7 @@ export function skyLight(c,v,w,low){
     cloud??=shadowTile()
     if(!patterns.has(c))patterns.set(c,c.createPattern(cloud,'repeat'))
     const x=clock*12,y=clock*3
-    c.globalAlpha=(.15+.1*squall)*(1-night)
+    c.globalAlpha=(.15+.1*squall)*(1-night)*w.shade
     c.save()
     c.fillStyle=patterns.get(c);c.translate(x,y);c.scale(9,9)
     c.fillRect((v.left-x-3)/9,(v.top-y-3)/9,(dx+6)/9,(dy+6)/9)
@@ -92,7 +94,7 @@ export function skyLight(c,v,w,low){
     c.fillStyle=g;c.fillRect(v.left-3,v.top-3,dx+6,dy+6)
   }
   if(squall>.01){
-    c.globalAlpha=.15*squall
+    c.globalAlpha=.15*squall*w.shade
     c.fillStyle=arid?'#ce7c36':w.snow?'#cfeaff':'#112842'
     c.fillRect(v.left-3,v.top-3,dx+6,dy+6)
   }
@@ -116,7 +118,7 @@ export function nightLights(c,v,w,units,defs,t,low){
   const {clock,night,wet,sun}=w
   if(night<.01&&wet<.12&&sun<.3)return
   c.save()
-  c.globalAlpha=night*.36+wet*.075
+  c.globalAlpha=night*.36+wet*.075*w.shade
   c.fillStyle='#041736'
   c.fillRect(v.left-3,v.top-3,v.right-v.left+6,v.bottom-v.top+6)
   const l=clamp(night+wet*.21+sun*.33)

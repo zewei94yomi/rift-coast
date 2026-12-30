@@ -1,4 +1,4 @@
-import {DEFS,allied,defFor,maxHp,seats,acceptsTarget,blockingWall} from './sim.js'
+import {repairProblem,repairCost,DEFS,allied,defFor,maxHp,seats,acceptsTarget,blockingWall} from './sim.js'
 
 const glyphs={
   attack:'<circle cx="16" cy="16" r="9"/><path d="M16 2v9m0 10v9M2 16h9m10 0h9"/>',
@@ -21,8 +21,17 @@ for(const [k,shape] of Object.entries(glyphs)){
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 export function contextFor(b,p,touch){
   const w=b.world,g=b.g,who=b.player,units=b.selection,position=w.from(p)
-  const e=w.pick(p,touch)
+  const maintaining=b.mode==='maintenance'
+  const e=w.pick(p,touch,maintaining)
   if(!touch)b.hover=e?.id
+  if(maintaining){
+    if(!e)return ['repair','']
+    const reason=repairProblem(g,who,e)
+    if(reason)return ['blocked',reason]
+    const name=defFor(g,e.owner,e.type).name
+    if(e.repairing)return ['repair','停止维修 · '+name]
+    return ['repair',(e.owner===who?'维修':'替队友维修')+' · '+name+'  $'+repairCost(g,e)+'/次']
+  }
   const ctrl=b.ctrlHeld&&!touch,repair=units.some(u=>u.type==='engineer'),mine=units.some(u=>u.type==='harvester')
   if(e){
     const d=defFor(g,e.owner,e.type),friendly=allied(e.owner,who,g)
@@ -66,7 +75,7 @@ export function contextFor(b,p,touch){
 }
 export function contact(b,p,touch=false){
   const el=document.getElementById('contact'),w=b.world
-  if(!p||!b.selected.size||b.place||b.mode&&!['attackMove','demolish'].includes(b.mode)||b.drag&&!touch){
+  if(!p||!b.selected.size&&b.mode!=='maintenance'||b.place||b.mode&&!['attackMove','demolish','maintenance'].includes(b.mode)||b.drag&&!touch){
     if(!b.touchUntil||performance.now()>b.touchUntil||p){el.hidden=true;b.fireBarrier=null}
     if(w.canvas.style.cursor){w.canvas.style.cursor='';delete w.canvas.dataset.cursor}
     return

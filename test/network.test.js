@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createLanServer } from '../server.js';
 import { LanClient } from '../public/net.js';
@@ -668,4 +669,101 @@ test('LAN validates both chrono points and keeps phase weapons unavailable befor
   await until(()=>guest.game.time>last&&host.game.time>last,'拒绝非法指令后对局应当继续')
   assert.deepEqual([state(host),state(guest)],before)
   for(const c of [host,guest])assert.ok(c.frames.every(frame=>!frame.events.some(e=>['chronoOut','chronoIn','curtain'].includes(e.kind))))
+})
+
+
+test('incompatible LAN versions are rejected before lobby, live resume, or a reconnect loop',async t=>{
+  const {base}=await fixture(t)
+  const oldBrowser=await fetch(base+'/api/create',{
+    method:'POST',headers:{'Content-Type':'application/json','X-Rift-Version':'17.0'},body:'{}'
+  })
+  assert.equal(oldBrowser.status,426)
+  const oldHost=createServer((req,res)=>{
+    res.setHeader('X-Rift-Version','17.0')
+    res.end('{}')
+  })
+  oldHost.listen(0,'127.0.0.1')
+  await once(oldHost,'listening')
+  t.after(()=>{oldHost.closeAllConnections();oldHost.close()})
+  const storage={getItem:()=>JSON.stringify({code:'ABCD',token:'test'})}
+  const c=new LanClient({base:'http://127.0.0.1:'+oldHost.address().port,storage})
+  await assert.rejects(c.checkVersion(),/17.0.*重新启动/)
+  await assert.rejects(c.create(),/17.0.*重新启动/)
+  await assert.rejects(c.join('ABCD'),/17.0.*重新启动/)
+  assert.equal(await c.resume(),false)
+  assert.equal(c.session,null)
+})
+
+test('failed switch-off and stale host views cannot start a round with a relay',async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  const room=await host.create({mode:'custom'})
+  await guest.join(room.code)
+  await host.configure({relay:true})
+  await Promise.all([
+    assert.rejects(host.configure({relay:false,seed:0}),/战场/),
+    assert.rejects(host.start(),/中继站/)
+  ])
+  await assert.rejects(host.request('start',{...host.session,relay:false}),/中继站/)
+  assert.equal(host.info.phase,'lobby')
+  await host.configure({preset:'2v2'})
+  await Promise.all([host.configure({relay:false}),host.start()])
+  await until(()=>guest.game?.time>0&&host.game?.time>0,'多人开局快照未送达')
+  for (const client of [host,guest]) {
+    assert.equal(client.info.relay,false)
+    assert.equal(client.game.seed,11)
+    assert.equal(client.game.beacon.disabled,true)
+    assert.equal(client.game.beacon.owner,null)
+    const home=client.game.entities.find(e=>e.type==='hq'&&e.owner===client.info.owner)
+    assert.ok(client.game.chart.has(home.x,home.y))
+  }
+})
+
+for (const mode of ['coop','pvp','custom']) test(mode+' relay stays off after an enabled round, map change, and reconnect',async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  const {code}=await host.create({mode,relay:true})
+  await guest.join(code)
+  await host.start(12)
+  await until(()=>guest.game?.time>0&&host.game?.time>0,'首次开局失败')
+  assert.ok([host,guest].every(c=>c.game.beacon.disabled===false))
+  await host.send({kind:'surrender'})
+  await until(()=>guest.info.phase==='ended','联机未结束')
+  await host.configure({lobby:true})
+  await host.configure({relay:false})
+  await host.configure({seed:13})
+  await host.start()
+  await until(()=>[host,guest].every(c=>c.game.seed===13&&c.game.time>0),'重赛快照未送达')
+  guest.stream.abort()
+  await until(()=>guest.statuses.some(s=>s.includes('已重新连接'))&&guest.frames.some(f=>f.seed===13&&f.exploration),'掉线重连未完成')
+  for (const c of [host,guest]) {
+    assert.equal(c.info.relay,false)
+    assert.ok(c.frames.filter(f=>f.seed===13).every(f=>f.beacon.disabled&&f.beacon.owner===null))
+  }
+})
+
+test('a failed opening edit cannot be lost behind a successful edit or a simultaneous Start', async t=>{
+  const {seat}=await fixture(t)
+  const host=seat(),guest=seat()
+  const room=await host.create({mode:'custom'})
+  await guest.join(room.code)
+  await host.configure({preset:'2v2',seed:10})
+  await Promise.all([
+    assert.rejects(host.configure({startFunds:'wrong'}),/资金/),
+    host.configure({startForces:'high'}),
+    assert.rejects(host.start(),/未同步/)
+  ])
+  assert.equal(host.info.phase,'lobby')
+  assert.equal(host.info.startFunds,'medium')
+  assert.equal(host.info.startForces,'high')
+  for(const wrong of [{startFunds:'low'},{startForces:'medium'},{superWeapons:false},{fleetStart:true}]){
+    await assert.rejects(host.request('start',{...host.session,...wrong}),/已改变/)
+  }
+  await Promise.all([host.configure({startFunds:'low'}),host.configure({startForces:'low'}),host.start()])
+  await until(()=>host.game&&guest.game,'未收到已同步的开局信息')
+  for(const c of [host,guest]){
+    assert.equal(c.game.startForces,'low')
+    assert.equal(c.game.startFunds,'low')
+    assert.equal(c.game.beacon.disabled,true)
+  }
 })

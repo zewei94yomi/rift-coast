@@ -91,7 +91,7 @@ test('harvesters earn twice as much for gems and retain the premium in a mixed l
       const target=g.ores.find(o=>o.kind===kind)
       Object.assign(truck,{x:target.x,y:target.y})
       issue(g,truck,'harvest',target)
-      for(let j=0;j<50;j++)step(g,.04)
+      for(let j=0;j<100;j++)step(g,.04)
       assert.equal(truck.cargo,150*(i+1))
       assert.equal(p.money,initial)
     }

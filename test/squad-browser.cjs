@@ -39,7 +39,16 @@ async function main(){
  try{
    const host=await client(browser,1366,768,false),friends=[host]
    await host.p.goto(base)
-   await host.press('lan');await host.press('create');await host.lobby('empty')
+   // A running old host may still serve the current page on any port.
+   await host.p.route('**/game.webmanifest',route=>route.fulfill({status:200,headers:{'X-Rift-Version':'17.0'}}))
+   await host.press('lan')
+   await host.p.waitForSelector('#dialog [data-act=lan]')
+   assert.match(await host.p.locator('#dialog p').innerText(),/17.0.*端口/)
+   assert.equal(await host.p.locator('#dialog [data-act=create],#dialog [data-act=join]').count(),0)
+   await host.snap('stale')
+   await host.p.unroute('**/game.webmanifest')
+   await host.p.locator('#dialog [data-act=lan]').click()
+   await host.press('create');await host.lobby('empty')
    const funds=host.p.locator('#roomStartFunds'),forces=host.p.locator('#roomStartForces')
    assert.equal(await funds.inputValue(),'medium')
    assert.equal(await forces.inputValue(),'medium')
@@ -87,8 +96,17 @@ async function main(){
    await host.lobby('squad')
    assert.deepEqual(errors,[])
    if(process.env.LOBBY_ONLY)return
+   const relay=host.p.locator('#roomRelay')
+   assert.equal(await relay.inputValue(),'off')
+   assert.ok(await friends[1].p.locator('#roomRelay').isDisabled())
+   for(const state of ['on','off']){
+     await relay.selectOption(state)
+     for(const c of friends)await c.p.waitForFunction(value=>window.readRoom().relay===(value==='on')&&document.querySelector('#roomRelay')?.value===value,state)
+   }
    await host.press('start')
    for(const [i,c] of friends.entries()){
+     await c.p.waitForFunction(()=>window.readBattle()?.g.beacon.disabled)
+     assert.equal(await c.p.locator('#beacon').isVisible(),false)
      await c.p.waitForSelector('#orders [data-act=load]')
      assert.deepEqual(await c.p.evaluate(()=>window.readBattle().g.countries.slice(1)),['france','korea','uk'])
      const state=await c.p.evaluate(()=>{
@@ -113,6 +131,7 @@ async function main(){
    await friends[2].p.reload()
    await friends[2].p.waitForSelector('#catalog button')
    assert.equal(await friends[2].p.evaluate(()=>window.readBattle().player),2)
+   assert.equal(await friends[2].p.locator('#beacon').isVisible(),false)
    await friends[1].leave()
    await host.p.waitForFunction(()=>window.readBattle().g.eliminated[1])
    assert.equal(await host.p.evaluate(()=>window.readBattle().g.winner),null)
@@ -123,7 +142,10 @@ async function main(){
    await host.press('reopen')
    await host.press('preset','duo')
    await host.p.waitForFunction(()=>window.readRoom().bots.filter(Boolean).length===2)
+   await relay.selectOption('on')
+   await friends[3].p.waitForFunction(()=>window.readRoom().relay===true)
    await host.press('start')
+   await friends[3].p.waitForSelector('#beacon')
    await friends[3].p.waitForSelector('#orders [data-act=load]')
    assert.equal(await friends[3].p.evaluate(()=>window.readBattle().g.bots.filter(Boolean).length),2)
    assert.deepEqual(errors,[])
