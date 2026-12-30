@@ -55,8 +55,10 @@ function seatRow(room,i,color,corner){
 export function superSetting(room) {
   const host=room.player===(room.host??0)
   const state=room.superWeapons===false?'off':'on'
-  return `<select id="roomSuperWeapons" aria-label="超级武器" title="同时控制双方的闪电风暴和核弹，开局后锁定" ${host?'':'disabled'}>
-    ${option('on','超级武器 · 开启',state)}${option('off','超级武器 · 关闭',state)}</select>`
+  return `<div class="match-options"><select id="roomSuperWeapons" aria-label="超级武器" title="同时控制双方的闪电风暴和核弹，开局后锁定" ${host?'':'disabled'}>
+    ${option('on','超武 · 开',state)}${option('off','超武 · 关',state)}</select>
+    <select id="roomRelay" aria-label="中继站" title="占领后支援加快 20%，每 10 秒 +$20" ${host?'':'disabled'}>
+      ${option('off','中继站 · 关',room.relay?'on':'off')}${option('on','中继站 · 开',room.relay?'on':'off')}</select></div>`
 }
 
 export function warRoom(room,show){
@@ -133,7 +135,7 @@ export function warRoom(room,show){
   else if(large)list.querySelector('.local')?.scrollIntoView({block:'nearest'})
   if(focus)list.querySelector(`[data-slot="${focus.slot}"][data-seat="${focus.seat}"]`)?.focus({preventScroll:true})
   $('dialog').querySelector('header button').setAttribute('aria-label','离开房间')
-  const draw=()=>preview($('warPreview'),seed,'custom',room.factions[0],{starts,colors:active.map(i=>colors[i]),seats:active})
+  const draw=()=>preview($('warPreview'),seed,'custom',room.factions[0],{starts,colors:active.map(i=>colors[i]),seats:active},room.relay)
   draw()
   const refresh=()=>{
     const url=urls[Number($('addresses')?.value||0)]
@@ -153,6 +155,7 @@ export function warRoom(room,show){
 export function slotChange(el){
   if(el.id==='warMap')return {seed:Number(el.value)}
   if(el.id==='allBots')return {ai:el.value}
+  if(el.id==='roomRelay')return {relay:el.value==='on'}
   if(el.id==='roomSuperWeapons')return {superWeapons:el.value==='on'}
   const key=el.dataset.slot
   if(!key)return

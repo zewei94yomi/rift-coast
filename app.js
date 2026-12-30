@@ -37,7 +37,7 @@ let faction='allies'
 const playerCountry={allies:'usa',soviet:'ussr'}
 const botChoices=new Map()
 const lineup=()=>rosterFor(playerCountry[faction],formation,ai,botChoices,faction)
-let superWeapons=true
+let superWeapons=true,relay=false
 let battle=null, control=false, fleetStart=false, ai='easy', room=null, mode='',seed=11,formation='1v1', toastTimer,clockTime=0
 const chooseField=(selection=seed)=>seg('seed',Object.fromEntries(BATTLEFIELDS.map((label,i)=>[i+1,label])),selection)
 let invite=new URLSearchParams(location.search).get('room')?.toUpperCase()||''
@@ -59,7 +59,11 @@ const net=pagesMode?null:new LanClient({
     if(!battle||battle.round!==room.round) begin(state,room.owner,room.round)
     else battle.snapshot(state)
   },
-  onStatus:toast, onError:err=>{toast(err);sound('warn')}
+  onStatus:toast, onError:(err,cmd)=>{
+    if(battle&&cmd?.kind==='place'&&err.startsWith('连墙资金不足'))return battle.shortFunds('wall',err)
+    if(battle&&cmd?.type&&err.startsWith('资金不足'))return battle.shortFunds(cmd.type,err)
+    toast(err);sound('warn')
+  }
 })
 
 const paused=()=>room&&(room.paused??!room.connected.every(Boolean))
@@ -150,7 +154,7 @@ function back(){
 }
 function soloOptions(){
   const slots=lineup()
-  const selection={seed,superWeapons,countries:slots.map(s=>s.country),factions:slots.map(s=>s.faction)}
+  const selection={seed,superWeapons,relay:control||relay,countries:slots.map(s=>s.country),factions:slots.map(s=>s.faction)}
   if(formation==='1v1')return {...selection,ai:slots[1].level,control,fleetStart}
   return {...selection,mode:'custom',teams:slots.map(s=>s.team),bots:slots.map(s=>s.level)}
 }
@@ -166,7 +170,7 @@ function editBots(){
 function drawSolo(){
   const {teams}=soloOptions()
   const assignment=teams?{starts:armyCorners(teams),seats:teams.map((_,i)=>i),colors:teams.map(t=>t?'#ff815e':'#69e1ee')}:null
-  preview($('preview'),seed,'pvp',faction,assignment)
+  preview($('preview'),seed,'pvp',faction,assignment,control||relay)
 }
 function solo(){
   const [friends,enemies]=landPresets[formation]||[1,1]
@@ -178,7 +182,10 @@ function solo(){
     <div><canvas class="map" id="preview"></canvas><div class="map-choices">${chooseField()}</div></div>
     <div><h3>电脑难度</h3>${difficulty(custom?'':ai)}
     <p id="difficulty">${custom?'已单独设置电脑难度，选上方难度可统一调整。':levels[ai][1]}</p><h3>作战模式</h3>${seg('rules',{classic:'基地歼灭',control:'据点争夺',...(supportsFleet(seed)?{fleet:'舰队开局'}:{})},control?'control':fleetStart?'fleet':'classic')}
-    <label class="switch-rule"><input type="checkbox" id="soloSuperWeapons" ${superWeapons?'checked':''}>超级武器 <small>闪电风暴 / 核弹</small></label>
+    <div class="switch-rule match-options">
+      <label title="闪电风暴 / 核弹"><input type="checkbox" id="soloSuperWeapons" ${superWeapons?'checked':''}>超级武器</label>
+      <label title="占领后支援加快 20%，每 10 秒 +$20"><input type="checkbox" id="soloRelay" ${control||relay?'checked':''} ${control?'disabled':''}>中继站${control?' · 必选':''}</label>
+    </div>
     <section class="land-match"><b>陆战编组</b>${seg('formation',Object.fromEntries(['1v1',...Object.keys(landPresets)].map(k=>[k,k])),formation)}</section>
     <p>${formation!=='1v1'?briefing:fleetStart?'双方自带船坞、运输船、潜艇、驱逐舰和航母。':control?'先累计控制中继站 120 秒或歼灭敌军的一方获胜。':(sizeFor(seed)+' × '+sizeFor(seed)+' · '+descriptions[seed-1])}</p></div>
     </div><div class="row deploy-row">${botSummary(slots)}${act('deploy',icon('play')+' 开始作战',true)}</div>`,true)
@@ -298,18 +305,22 @@ function arsenal(category='vehicle'){
 function guide(touch=coarse){
   lastDevice=touch
   const phone=[
+    ['连墙','在己方墙的横竖 6 格内落点，补齐中间空地。每补一段 $55，可点「单段」关闭。'],
+    ['指定出兵','建好两座同类生产建筑后，选中一座点金旗。已排队的部队也优先从这里出发。出售建筑只需点一次。'],
     ['快速分兵','点“全军”后，可按步兵、装甲、舰队或空军筛选。点战术地图下方的席位，快速查看各方出生点。'],
     ['队友集结','联机时打开战术地图，点“标记”再轻触目标位置。队友点彩色集结提示即可定位。'], 
     ['路线与护送','选中部队后点“路线”，再点空地连续追加路点，或点一支友军跟随护送。长按空地约 0.7 秒松开也能追加。点“撤点”移除末段，点“完成”退出编辑。'],
     ['点选 / 框选','轻点己方单位，长按己方部队可加选或取消选择。长按空地再拖动，或点“框选”后拖动。双击单位选取屏内同类。'],
     ['移动 / 攻击','选中后点空地下令移动，点敌人会在射程内停车集火。点“突击”再点地面会沿途交战。“破障”只攻击树或桥。'],
-    ['支援','选部队后点“抢站”突击中继站。能量足够时点空投或弹幕，轻点视野内的位置预览，再点确认。红色警报可点按定位。'],
+    ['支援','启用中继站后，可选中部队点“抢站”。能量足够时点空投或弹幕，轻点视野内的位置预览，再点确认。红色警报可点按定位。'],
     ['登陆','选运输船点“接兵”，也可先选步兵和坦克再点船。登船后点“登陆”，在战术地图选海岸，轻触空地微调，再确认。'],
     ['地图 / 分组','单指拖地图，松手滑行，轻触即停。双指捏合缩放。点小地图跳转。长按数字保存编队，轻点选取，双击定位。'],
     ['建造','点右栏建筑开始建造。完成后点“部署”，轻点空地预览，或按住后拖动微调，靠近边缘可滚屏，点对勾确认。点叉号退出部署。']
   ]
   const keys=[
     ['快速选兵','I 步兵，K 装甲，N 舰队，O 空军。再按一次定位。反斜杠键定位当前选择。'],
+    ['连墙','横竖 6 格内自动连到己方墙，预览显示额外费用。点「单段」只放一段。'],
+    ['指定出兵','有多座同类生产建筑时，选中一座，按 Shift + B 或点金旗按钮。已排队的部队也优先从这里出发。'],
     ['快速生产','Shift + 1 至 5 切换建筑、防御、步兵、载具和海军。Tab 向后翻栏，Shift + Tab 向前翻栏。'],
     ['路线与护送','Shift + 右键连续追加路点，点友方单位跟随。按 Shift + R 打开路线模式可以撤点。普通移动或停止会清空路线。'],
     ['下单与部署','Alt（Mac 上为 ⌥）+ 1 至 9 或 0 按图标编号生产。退格取消当前队尾。数字 1 左侧的反引号键部署完工建筑。'],
@@ -317,7 +328,7 @@ function guide(touch=coarse){
     ['左键 / 右键','左键点选或拖框，Shift 加选，双击选屏内同类。右键移动、攻击、采矿或设置生产建筑的集结点。'],
     ['强攻与破障','按住 Ctrl 并右键点击己方或队友的单位、建筑、树林或桥梁。松开 Ctrl 后攻击继续，按 X 停火。'],
     ['地图','鼠标靠近窗口四边或四角滚屏，也可用 WASD 或方向键移动，滚轮缩放，中键拖动。点击小地图定位，右键下达命令。空格回基地。'],
-    ['支援','T 命令所选部队抢站，R 定位中继站，Z 空投，C 弹幕。左键确认目标，右键或 Esc 取消。'],
+    ['支援','Z 空投，C 弹幕。开启中继站后，T 抢站，R 定位。左键确认目标，右键或 Esc 取消。'],
     ['登陆','J 定位运输船，L 接兵，U 登陆。也可选部队右键点船。M 放大战术地图，拖动定位。'],
     ['部队','Q 全选作战部队，E 突击，P 巡逻，G 警戒，X 停止。Ctrl 或 ⌘ 加数字保存编队，双击数字定位。'],
     ['建造','点生产栏开始建造，完工后点“部署”，左键在基地附近落位。右键或 Esc 取消操作。F 全屏。']
@@ -325,7 +336,7 @@ function guide(touch=coarse){
   show('guide','作战手册',`${seg('device',{pc:'键鼠操作',touch:'触屏操作'},touch?'touch':'pc')}
     <button class="action manual-link" data-act="arsenal">${icon('tank')} 装备图鉴 · 两军装备与国家特色 ${icon('next')}</button>
     <dl>${(touch?phone:keys).map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>
-    <h3>中继站与支援</h3><p>空投、弹幕和伞降从同一个账户扣支援点，最多存 100 点。一次空投花 60 点，送来一辆坦克和两名步兵。如果刚用光支援点，平时要等 60 个游戏秒才能再空投，控制中继站后只等 20 秒。据点争夺中，同一落区周围 8 格需要 35 秒恢复，可转投侧翼。战役架次受当前任务限制。弹幕花 80 点，会在 3 秒后落下 7 发炮弹。</p><p>派地面作战部队在中继站周围驻守 5 秒即可占领。控制期间，全队每人每 5 个游戏秒额外收入 60 资金，支援点每秒自动补 3 点。双方争夺时额外收入暂停，支援点恢复到平时的每秒 1 点。中继站不加快生产和超级武器充能。</p>
+    <h3>中继站与支援</h3><p>空投、弹幕和伞降从同一个账户扣支援点，最多存 100 点。一次空投花 60 点，送来一辆坦克和两名步兵。中继站默认关闭，可在开局勾选。据点争夺和指定剧情需要启用。从零开始攒一次空投，通常要 60 秒，控站后要 50 秒。据点争夺中，同一落区周围 8 格需要 35 秒恢复，可转投侧翼。战役架次受当前任务限制。弹幕花 80 点，会在 3 秒后落下 7 发炮弹。</p><p>派地面作战部队在中继站周围驻守 5 秒即可占领。控制期间，全队每人每 10 个游戏秒额外收入 20 资金，支援点每秒自动补 1.2 点。双方争夺时额外收入暂停，支援点恢复到平时的每秒 1 点。中继站不加快生产和超级武器充能。</p>
     <h3>战况与援防</h3><p>点左上角「战况」或按 F2 查看各席的国家、队伍和敌我关系。建筑遇袭时，附近 12 格内可还击的警戒与巡逻部队会赶来。脱战后回岗。</p><h3>抢修与破障</h3><p>选中作战部队点「破障」，再点树木或桥梁。断桥会阻断车辆与步兵。兵营训练工程师，选中后右键或轻点受损的己方建筑、友军建筑或桥面。抵达后立即修满，一次消耗一名工程师。</p>
     <h3>剧情战役</h3><p>两条路线各八章，可直接选关。点金色目标栏或按句点键切换目标，点「电报」暂停并查看提示。每章有一次专属增援，空投限架次。两封急电都会暂停，暂缓后不替你决定。战役中继站每段资金有限，推进急电后补足，支援充能持续。保住初始指挥中心，完成额外目标并取胜可获得勋章。通关纪录保存在本浏览器中。</p>
     <h3>国家特色</h3><p>选好阵营后再选国家，每支军队仅能生产本国的专属装备。点右栏上方的国名可定位专属图标并查看科技要求。法国独有巨炮，适合架设在装甲部队的必经之路。其余盟军可选德国坦克杀手、英国狙击手、韩国玄鹰或美国伞兵。只有美国能选中机场点「伞降」，用 70 支援空降五人。苏联阵营可选苏联磁暴坦克、利比亚自爆车、古巴自爆兵或伊拉克辐射兵。磁暴坦克可移动放电，电弧能跳到邻近敌人。自爆车和自爆兵会波及友军，辐射区能持续压制地面敌人。</p>
@@ -336,13 +347,16 @@ function guide(touch=coarse){
     <h3>潜艇与航空母舰</h3><p>船坞和雷达解锁潜艇，鱼雷专攻海面舰艇和船坞。潜艇开火后暴露 2.8 秒。驱逐舰可探测 14 格内的潜艇，潜艇、直升机和船坞分别能探测 10、8、7 格。建成机场后解锁航空母舰，盟军每波起飞三架精确打击机，苏联每波起飞两架范围轰炸机。防空火力能拦截舰载机。</p>
     <h3>超级武器</h3><p>建好雷达、研究所或设计院，在防御栏建超武设施。保持供电 90 秒，点击右上方的专属按钮或按 V，选择地图上任意目标。5 秒后盟军闪电风暴在 8 格内连续落雷三次并瘫痪武器与生产设施 8 秒，第一轮命中电站或敌方超武，会削减对方超级武器 35 点充能，同轮不叠加，苏联核弹会伤及半径 15 格内的敌我双方，包括自己的部队、队友和建筑。外围冲击随距离衰减，边缘建筑承受的伤害更低。与支援能量分开计时。</p>
     <h3>联光塔与地堡</h3><p>盟军建好雷达后，在防御栏建联光塔。单塔每发击倒一名普通步兵，五发摧毁一辆普通坦克。将两三座塔建在彼此 6 格内，保持供电，一轮联射就能摧毁普通坦克。两军的地堡都只占 1 格。</p>
-    <h3>老兵</h3><p>累计击毁 1、3、6 个目标时晋升。每颗星使耐久、装甲、火力、速度、视野、射程增加基础值的 10%，三星共增加 30%。装甲越高，单次受伤越少。两三辆普通坦克分散站位、集中射击就能对抗三星坦克。可在设置中开启「受击显示伤害值」。</p>
+    <h3>老兵</h3><p>累计 3、8、16 点战功分别晋升一、二、三星。击毁敌军通常得 1 点，目标造价不足自身一半或为建筑时只得半点。围墙和友军不计。每颗星使耐久、装甲、火力、速度、视野、射程增加基础值的 10%，三星共增加 30%。装甲越高，单次受伤越少。两三辆普通坦克分散站位、集中射击就能对抗三星坦克。可在设置中开启「受击显示伤害值」。</p>
     <h3>兵种与机动</h3><p>盟军擅长远程防空和高速穿插。苏联重甲与火箭炮擅长打击密集队列。所有单位在静止时会自动攻击能命中的敌人，遭到攻击也会还击。坦克能在行驶中开火，矿车和基地车有自卫机枪。树木、岩石与矿柱会阻挡地面部队。</p>
     <h3><i class="glyph ore-icon"></i> 采矿</h3><p>采矿车会自动往返矿区与冶炼厂。选中矿车，右键点击或轻触矿石、矿柱来指定采矿区。金矿满载收入 300，彩矿满载收入 600。金矿矿柱每 12 秒补充贫矿。彩矿没有矿柱，采完即止。</p>
-    <h3>基地发展</h3><p>先建兵营，再建工厂和雷达。主建筑、防御、步兵、载具、海军各自独立生产。手机可在生产卡上左右滑动切换分类。点图下单。点图标右上角的 × 每次撤销一个同类订单，优先撤最后排队的。点下方进度条或清单按钮可逐项撤销，右键点生产卡撤销最后一件同类订单。长按或悬停图标查看详情。拥有 2、3、4 座同类生产建筑可分别达到 1.5、1.8、2 倍速度。点击竖向电量表查看供需。缺电时生产变慢，防御塔停火、雷达断电，建电站保持全速。点队列的 × 可取消队首并退款。通电雷达保持已探明地形清晰，敌情仍需侦察。点维修站看覆盖范围。</p>
+    <h3>迁移基地</h3><p>基地车造价 $5,000。拖动主基地到 4×4 陆地，松开后自动收车、行驶并展开。手机长按再拖，或先点选再拖。迁移期间本部不供电，若无其他基地，建筑与防御队列暂停。点停止可改道，再点展开。战役固定指挥所不可迁移。</p>
+    <h3>基地发展</h3><p>先建兵营，再建工厂和雷达。主建筑、防御、步兵、载具、海军各自独立生产。手机可在生产卡上左右滑动切换分类。点图下单。点图标右上角的 × 每次撤销一个同类订单，优先撤最后排队的。点下方进度条或清单按钮可逐项撤销，右键点生产卡撤销最后一件同类订单。长按或悬停图标查看详情。拥有 2、3、4 座同类生产建筑可分别达到 1.5、1.8、2 倍速度。点击竖向电量表查看供需。缺电时生产变慢，防御塔停火、雷达断电，建电站保持全速。点队列的 × 可取消队首并退款。点维修站看覆盖范围。</p>
+    <h3>出兵与布防</h3><p>有多座同类兵营、工厂、船坞或机场时，选中一座点金旗或按 Shift+B，下一支部队就优先从这里出发。围墙会向横竖 6 格内的己方墙段自动连接，按每段 $55 补差价，可切换为单段。出售立即生效，按剩余耐久返款。指挥中心和任务设施受保护。</p>
+    <h3>战场视野</h3><p>全队已探明的区域永久可视。侦察部队撤离或雷达断电后，仍能看到新到的敌人、建筑和采矿变化。雷达能扩大侦察范围。潜艇潜航时仍需探测。</p>
     <h3>电脑与国家</h3><p>单人开局时点「电脑国家」逐席指定敌友的国家和难度，选择国家时同时确定所属阵营。局域网对局中真人选自己的国家，房主可以配置电脑。更换阵营会切换到新阵营的国家。选「随机国家」时，每局在该阵营内重新抽取。开战后本局国家固定。</p>
     <h3>多人联机</h3><p>请使用房主启动的局域网版。开房后选择“双人打两电脑”会为朋友预留席位，给敌队增加两台新兵电脑。也可自由设置 A 至 I 队。160 × 160 的陆战图最多 9 席，支持 2v2 至 4v4、1v3 与 1v8。队友共享视野、建造范围和胜负，各自管理资金、科技和生产。中途离开只会使自己投降。点战术地图下方的指挥官可定位其初始基地。</p>
-    <h3>取胜条件</h3><p>单人“据点争夺”中，率先累计控站 120 秒即可获胜。所有模式都可以通过歼灭敌军取胜。摧毁对手建筑栏中的全部主建筑（含指挥中心）即淘汰该席。防御栏设施和未展开的基地车不计入，最后存活的队伍取胜。敌军只在己方视野内可见。</p>
+    <h3>取胜条件</h3><p>单人“据点争夺”中，率先累计控站 120 秒即可获胜。所有模式都可以通过歼灭敌军取胜。摧毁对手建筑栏中的全部主建筑（含指挥中心）即淘汰该席。迁移中的主基地仍计入。防御设施和新造但尚未展开的基地车不计入。最后存活的队伍取胜。</p>
     <p class="credits">部分图标来自 <a href="https://game-icons.net/" target="_blank" rel="noopener noreferrer">Game-icons.net</a> 的 Lorc、Delapouite 和 Skoll，采用 <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> 许可。</p>`,true)
 }
 function shortcuts(){
@@ -351,7 +365,7 @@ function shortcuts(){
   const sections=[
     ['选择部队',[['Q','全军'],['I','步兵'],['K','装甲'],['N','作战舰艇'],['O','空军'],['Ctrl / ⌘ + 数字','保存编队'],['数字 × 2','定位编队']]],
     ['路线与护送',[['Shift + 右键','追加路点或跟随友军'],['Shift + R','编辑路线与撤点']]],
-    ['生产建造',[[ 'Shift + 1–5','直达生产栏'],['Tab','下一栏'],['Shift + Tab','上一栏'],['Alt / ⌥ + 1–9、0','按编号生产'],['退格','取消队尾'],['反引号','部署建筑']]],
+    ['生产建造',[[ 'Shift + 1–5','直达生产栏'],['Tab','下一栏'],['Shift + Tab','上一栏'],['Alt / ⌥ + 1–9、0','按编号生产'],['Shift + B','指定出兵建筑'],['退格','取消队尾'],['反引号','部署建筑']]],
     ['战术指挥',[['F2','战况与队伍'],['E / P','突击 / 巡逻'],['G / X','警戒 / 停止'],['T / R','抢站 / 定位'],['Z / C / V','空投 / 弹幕 / 超武'],['J / L / U','运输船 / 接兵 / 登陆'],['H','基地车 / 展开'],['Shift + M','队内标记'],['Ctrl + 右键','强攻 / 破障']]],
     ['战场视角',[['空格','切换基地'],['W A S D','移动视角'],['鼠标贴边','八向滚屏'],['− / =','缩小 / 放大'],['M / Y','战术地图 / 警报'],['反斜杠','定位所选'],['B / F','生产栏 / 全屏'],['Esc / 斜杠','关闭快捷键']]]
   ]
@@ -521,7 +535,7 @@ function begin(state,player=0,round=0,view=null){
         const corner=state.corners?.[player]??0
         battle.world.pan([70,-70,-26,26][corner]*battle.world.zoom,[-48,48,-54,54][corner]*battle.world.zoom)
         toast('点“接兵”装载部队 · 点“登陆”指定海岸',4200)
-      }else toast(state.mode==='custom'?slotName(state,player)+' · '+teamName(battle.side)+' · 打开战术地图查看队伍':state.mode==='coop'?'与队友共享视野和建造范围':state.control?'全军 → 抢站 · 累计控站 120 秒获胜':'全军 → 抢站 · 从零攒够一次空投只要 20 秒')
+      }else toast(state.mode==='custom'?slotName(state,player)+' · '+teamName(battle.side)+' · 打开战术地图查看队伍':state.mode==='coop'?'与队友共享视野和建造范围':state.control?'全军 → 抢站 · 累计控站 120 秒获胜':state.beacon.disabled?'先造兵营和工厂 · 摧毁敌方所有主建筑获胜':'全军 → 抢站 · 支援恢复加快 20%')
     }
   }
 }
@@ -597,7 +611,7 @@ async function handle(b){
       const options=missionSettings()
       return prologue(show,options[0],()=>deployLocal(()=>createMission(...options)))
     }
-    case 'restart':return deployLocal(()=>createMission(battle.g.mission.id,battle.g.mission.difficulty,battle.g.superWeapons))
+    case 'restart':return deployLocal(()=>createMission(battle.g.mission.id,battle.g.mission.difficulty,battle.g.superWeapons,!battle.g.beacon.disabled))
     case 'wires':return orders(show,battle)
     case 'objective':return locate(battle)
     case 'goMarker':hide();return locate(battle,Number(value))
@@ -695,9 +709,10 @@ dialog.addEventListener('change',async e=>{
     sound('click')
     return editBots()
   }
+  if(mode==='solo'&&el.id==='soloRelay'){relay=el.checked;drawSolo();return}
   if(mode==='solo'&&el.id==='soloSuperWeapons'){superWeapons=el.checked;return}
   if(mode!=='lobby')return
-  const update=room.mode==='custom'||el.id==='roomSuperWeapons'?slotChange(el):el.dataset.pick?{[el.dataset.pick]:el.value}:null
+  const update=room.mode==='custom'||el.id==='roomSuperWeapons'||el.id==='roomRelay'?slotChange(el):el.dataset.pick?{[el.dataset.pick]:el.value}:null
   if(!update)return
   try{await net.configure(update);sound('click')}
   catch(error){if(room?.phase==='lobby')room.mode==='custom'?warRoom(room,show):lobby();toast(error.message)}

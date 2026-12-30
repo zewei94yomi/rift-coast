@@ -2,7 +2,7 @@
 // movement, landing craft, fog, damage and logistics use the skirmish rules.
 import {watches,outposts,assignments,routeBrief,closingWire} from './last-watch.js'
 import {crossroads} from './crossroads.js'
-import {canProduce,defFor,isTank,spottedBy,createGame,command,spawn,step,updateBase,DEFS,maxHp} from './sim.js'
+import {canProduce,defFor,isTank,spottedBy,inSensorRange,createGame,command,spawn,step,updateBase,DEFS,maxHp} from './sim.js'
 import {allowedSpecial} from './countries.js'
 import {blocksGround} from './map.js'
 import {bridgeSpans,terrainMap,terrainTarget} from './demolition.js'
@@ -344,7 +344,7 @@ function deploy(g,owner,type,x,y){
       if(d.naval?t!=='water':blocksGround(t)||t==='bridge')return false
       if(b&&(t==='road'||g.ores.some(o=>o.x===i+.5&&o.y===j+.5)))return false
     }
-    if(near(g.beacon,{x,y},r+1))return false
+    if(!g.beacon.disabled&&near(g.beacon,{x,y},r+1))return false
     return !g.entities.some(e=>{
       const u=DEFS[e.type]
       const gap=r+(u.kind==='building'?u.size/2:.32)
@@ -526,7 +526,7 @@ function playOrder(g,m){
     const [x,y,types]=p.raid
     if(p.kind==='escort')goal=sites[1]
     if(p.kind==='twin'||p.kind==='breach'){
-      const cover=q=>g.entities.filter(e=>combat(e)&&near(e,q,10)&&spottedBy(g,1,e)).length
+      const cover=q=>g.entities.filter(e=>combat(e)&&near(e,q,10)&&observed(g,e)).length
       goal=[...m.markers].sort((a,b)=>cover(a)-cover(b))[0]
     }
     if(p.kind==='intercept')goal=o.captured?m.marker:sites[1]
@@ -534,13 +534,17 @@ function playOrder(g,m){
   }
 }
 
-// Field groups make short, local decisions. They can only focus on units
-// visible to their side. Lost contacts do not reveal a moving destination.
+// Both sides keep the explored map. Scripted artillery, coordinated
+// attacks and reserve dispatches additionally require a live forward
+// observer. A retreating squad should not call down fire forever.
+function observed(g,e){
+  return inSensorRange(g,1,e.x,e.y)&&spottedBy(g,1,e)
+}
 function commandGroups(g,m){
   if(g.time<(m.thinkAt||0)||m.difficulty==='easy')return
   const hard=m.difficulty==='hard'
   m.thinkAt=g.time+(hard?1.6:2.8)
-  const targets=g.entities.filter(e=>e.owner===0&&e.hp>0&&DEFS[e.type].kind==='unit'&&!DEFS[e.type].flying&&!DEFS[e.type].naval&&spottedBy(g,1,e))
+  const targets=g.entities.filter(e=>e.owner===0&&e.hp>0&&DEFS[e.type].kind==='unit'&&!DEFS[e.type].flying&&!DEFS[e.type].naval&&observed(g,e))
   // The observer needs a dense, visible group and enough real support.
   // Players can move, split up, or knock out the spotter before the shot.
   if(!m.replyBy&&g.players[1].charge>=80&&g.time>(m.scanAfter||0)){
@@ -859,8 +863,8 @@ const moscow={
       if(once(m,'recon',t>=63)){
         // A ridge patrol exploits an exposed base entrance while the second
         // column is fighting. Use only defenders seen by the German scouts.
-        const north=g.entities.filter(e=>combat(e)&&spottedBy(g,1,e)&&e.y<hq.y).length
-        const south=g.entities.filter(e=>combat(e)&&spottedBy(g,1,e)&&e.y>=hq.y).length
+        const north=g.entities.filter(e=>combat(e)&&observed(g,e)&&e.y<hq.y).length
+        const south=g.entities.filter(e=>combat(e)&&observed(g,e)&&e.y>=hq.y).length
         wave(g,37,north<south?121:160,'tank scout rocket',hq,north<south?'北坡还有一队敌军，快封住路口！':'一队装甲绕到南坡，掩护指挥所！')
       }
       if(once(m,'first',t>=14)){
@@ -1120,7 +1124,7 @@ const britain={
     for(const [i,start] of [10,38,71].entries()){
       if(!once(m,'raid'+i,g.time>=start))continue
       const far=posts[0]
-      const mobile=g.entities.filter(e=>!e.owner&&e.type==='aa'&&near(e,far,12)&&spottedBy(g,1,e)).length
+      const mobile=g.entities.filter(e=>!e.owner&&e.type==='aa'&&near(e,far,12)&&observed(g,e)).length
       const station=i===1||i===2&&mobile>1?posts.at(-1):far
       const size=[3,3,5][i]+({easy:-1,normal:0,hard:1})[m.difficulty]
       const planes=squad(g,1,i===1?43:82,i===1?68:83,Array(size).fill('fighter').join(' '))
@@ -2008,7 +2012,7 @@ function counterattack(g,m,w,o){
   const multi=['pair','battery','rescue','raid','relay'].includes(kind)
   const targets=multi?sites.filter((_,i)=>!o.done.includes(i)):[sites[kind==='hunt'?2:o.index]]
   if(o.rear&&o.index===sites.length-1)targets.push(o.rear)
-  const visible=g.entities.filter(e=>e.owner===0&&DEFS[e.type].kind==='unit'&&spottedBy(g,1,e))
+  const visible=g.entities.filter(e=>e.owner===0&&DEFS[e.type].kind==='unit'&&observed(g,e))
   const screen=p=>visible.filter(u=>near(u,p,14)).length
   const goal=targets.sort((a,b)=>screen(a)-screen(b))[0]
   const home=find(g,m.hq)
@@ -2086,12 +2090,13 @@ function nightWatch(g,m){
 
 
 const scripts={britain,sicily,arnhem,rhine,brest,ladoga,dnieper,minsk,dunkirk,alamein,normandy,ardennes,moscow,stalingrad,kursk,berlin}
-export function createMission(id,difficulty='normal',superWeapons=true){
+export const requiresRelay=id=>['alamein','normandy','berlin'].includes(id)
+export function createMission(id,difficulty='normal',superWeapons=true,relay=false){
   if(!Object.hasOwn(missionPlans,id))throw new RangeError('未知战役')
   if(!['easy','normal','hard'].includes(difficulty))throw new RangeError('未知战役难度')
   const {seed,country,bonus}=missionPlans[id]
   // Fixed formations and scripted reinforcements replace the sandbox CPU.
-  const g=createGame({seed,fieldSupply:true,ai:false,countries:[country,'germany'],fleetStart:false,superWeapons})
+  const g=createGame({seed,relay:requiresRelay(id)||relay,fieldSupply:true,ai:false,countries:[country,'germany'],fleetStart:false,superWeapons})
   const hq=g.entities.find(e=>e.type==='hq'&&e.owner===0)
   if(id==='normandy')g.players[0].charge=75
   const m=g.mission={id,difficulty,hq:hq.id,stage:1,groups:[],priorityShots:0,held:0,bonus,bonusMet:false,triggered:{},done:false,reason:''}

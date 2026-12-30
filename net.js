@@ -1,3 +1,5 @@
+import {Grid} from './exploration.js'
+
 // Orders travel over short requests, snapshots over a separate same-origin JSON stream.
 // Only the tab that owns this seat keeps the session token. Share links carry just a code.
 const KEY = 'rift-coast.lan';
@@ -105,7 +107,7 @@ export class LanClient {
       try {
         const reader = await this.request('live', session, ctrl.signal);
         const decoder = new TextDecoder();
-        let buffer = '', ores;
+        let buffer = '', ores, chart, round;
         while (this.session === session) {
           const {value, done} = await reader.read();
           if (done) throw new Error('连接已断开');
@@ -139,6 +141,20 @@ export class LanClient {
               }
               frame.ores=ores;
               frame.oreReport=true;
+              if(!chart||round!==this.info?.round||frame.exploration||frame.time===0){
+                round=this.info?.round;
+                chart=new Grid(frame.size);
+                // The server filters mineral reports with exact tile centres.
+                chart.centres=null;
+                chart.restore(frame.exploration);
+              }
+              if(frame.terrainDelta){
+                const d=frame.terrainDelta;
+                for(let i=0;i<d.length;i+=2)chart.known[d[i]]=d[i+1];
+                chart.version++;
+                delete frame.terrainDelta;
+              }
+              Object.defineProperty(frame,'chart',{value:chart});
               this.onState(frame);
             } else if (msg.ping) {
               this.request('ping', session).catch(() => ctrl.abort());
@@ -250,7 +266,7 @@ export class LanClient {
         finish(true);
       }catch(error){
         finish(false);
-        if(session===this.session)this.onError(error.message);
+        if(session===this.session&&round===this.info?.round)this.onError(error.message,cmd);
       }
     }
     queue.sending=false;

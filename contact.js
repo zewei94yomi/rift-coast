@@ -43,7 +43,7 @@ export function contextFor(b,p,touch){
   }
   if((w?.fog?.ores??g.ores).some(o=>o.amount>0&&distance(o,position)<1.25)||b.pillars.some(o=>distance(o,position)<1.16))
     return ['mine',mine?'采集':'矿区']
-  if(g.beacon&&distance(g.beacon,position)<1.4)return ['friend','中继站']
+  if(g.beacon&&!g.beacon.disabled&&distance(g.beacon,position)<1.4)return ['friend','中继站']
   return b.mode==='attackMove'?['attack','突击']:['move','']
 }
 export function contact(b,p,touch=false){

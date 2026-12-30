@@ -4,7 +4,7 @@ import {dispatches,latest,isWatch,roll,trace,homecoming} from './ledger.js'
 import {playReel,still,plate} from './reel.js'
 import {routeBrief} from './last-watch.js'
 import {crossroads} from './crossroads.js'
-import {operationBrief,rearguards,fieldDilemma,missionPlans,selectRoute,fieldCalls,fieldTeams,forwardTeams,createMission,requisitions,callReserves,teamPreview,repairTeams} from './missions.js'
+import {requiresRelay,operationBrief,rearguards,fieldDilemma,missionPlans,selectRoute,fieldCalls,fieldTeams,forwardTeams,createMission,requisitions,callReserves,teamPreview,repairTeams} from './missions.js'
 import {icon} from './icons.js'
 import {sound,storySound,settings} from './audio.js'
 import {COUNTRIES} from './countries.js'
@@ -152,7 +152,7 @@ const ranks=Object.keys(difficulties)
 const memoryKey='rift.story.1'
 const pad=n=>String(n).padStart(2,'0')
 const time=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60))
-let front='west',difficulty='normal',records={},last={},saved=true,superWeapons=true
+let front='west',difficulty='normal',records={},last={},saved=true,superWeapons=true,relay=false
 try{
   const data=JSON.parse(localStorage.getItem(memoryKey))
   if(data){
@@ -179,7 +179,7 @@ export function carryOver(id){
   return {text,route:r.watchRoute?plan.raid:plan.rescue,rescued:r.rescued}
 }
 export const chapterId=()=>last[front]||fronts[front].ids.find(id=>!isWatch(records[id]))||fronts[front].ids[0]
-export const missionSettings=()=>[chapterId(),difficulty,superWeapons]
+export const missionSettings=()=>[chapterId(),difficulty,superWeapons,relay]
 const atlases={
   west:['dunkirk','alamein','normandy','ardennes'],
   east:['moscow','stalingrad','kursk','berlin'],
@@ -226,7 +226,7 @@ function supplyText(g){
   return `<div class="dispatch-note supply-status"><b>${s.name}　·　$${g.players[0].money}</b>　空投剩 ${s.lifts} 架次
     <br>${s.restricted?'现可补 '+items+(locked.length?'。'+locked.join('、'):''):'增援兵种已开放'}
     <br>无采矿，预置工事拆除不返款。两封急电各发 $${s.advance}，已到 ${s.paid}/2。${s.ferryDebt?'首笔已抵船费。':''}
-    <br>驻站军费余 $${s.relayLeft} / $${s.relayCap}，${s.paid<2?'下封急电重置。':'本阶段不再追加。'}支援点照常恢复。${receipts?'<br>前线调拨　'+receipts:''}</div>`
+    ${g.beacon.disabled?'':`<br>驻站军费余 $${s.relayLeft} / $${s.relayCap}，${s.paid<2?'下封急电重置。':'本阶段不再追加。'}支援点照常恢复。`}${receipts?'<br>前线调拨　'+receipts:''}</div>`
 }
 export function brief(show,action='',value=''){
   if(action==='front'&&Object.hasOwn(fronts,value))front=value
@@ -264,9 +264,11 @@ export function brief(show,action='',value=''){
       </div>
     </section>
     <div class="sortie"><div>${ranks.map(k=>`<button data-act="challenge" data-value="${k}" class="${k===difficulty?'active':''}">${difficulties[k]}</button>`).join('')}</div>
+      <label title="${requiresRelay(id)?'本章任务需要占领中继站':'支援恢复加快 20%'}" class="campaign-rule"><input type="checkbox" id="campaignRelay" ${relay||requiresRelay(id)?'checked':''} ${requiresRelay(id)?'disabled':''}>中继站</label>
       <label class="campaign-rule"><input type="checkbox" id="campaignSuperWeapons" ${superWeapons?'checked':''}>超级武器</label>
       <button class="action hot" data-act="launch">${icon('play')}${r?'再次出战':'开始任务'}</button>
     </div>`)
+  $('campaignRelay').addEventListener('change',e=>{relay=e.currentTarget.checked})
   $('campaignSuperWeapons').addEventListener('change',e=>{
     superWeapons=e.currentTarget.checked
     save()
@@ -286,7 +288,7 @@ export function archive(show){
       <div><h3>地形与行动</h3><p>${c.tip}</p><p class="fine">左侧为己方基地。初始指挥中心必须存活。</p></div>
     </section>
     <h3>补给明细 · ${s.name}　$${s.opening}</h3>
-    <p><b>当前可补</b>　${s.ready.join('、')||'无'}。无采矿，两封急电各补 $${s.advance}。驻站每 5 秒 +$60，本阶段限 $${s.relayCap}，收到急电时重置，余额不累积。</p>
+    <p><b>当前可补</b>　${s.ready.join('、')||'无'}。无采矿，两封急电各补 $${s.advance}。${relay||requiresRelay(id)?`驻站每 10 秒 +$20，本阶段限 $${s.relayCap}，收到急电时重置。`:''}</p>
     ${id==='normandy'||id==='dnieper'?'<p><b>断援时</b>　若现役、在建和军费都凑不齐渡河部队，首笔补给可换一次满编舟艇救援。点「电报」决定。</p>':''}
     <p><b>解锁条件</b>　${s.locked.length?s.locked.join('、')+'。':''}完成首令解除编制限制，仍需满足设施和军费条件。</p>
     <p><b>场外支援</b>　${fieldCalls[id][0]}（一次）。${fieldCalls[id][1]} 开局${s.lifts?(id==='normandy'?'伞降':'装甲空投')+'可用 '+s.lifts+' 架次':'暂无空投架次'}，推进任务追加架次，仍需支援点。</p>
@@ -304,7 +306,7 @@ export function archive(show){
     <p class="fine">战役取材于第二次世界大战。人物、电文、地图与行动均为虚构，装备沿用《裂岸行动》的架空设定。</p>
     <div class="row"><button class="action" data-act="campaign">返回</button><button class="action hot" data-act="launch">开始任务</button></div>`)
   $('replayLetter')?.addEventListener('click',()=>ending(show,id,()=>archive(show)))
-  preview($('theaterMap'),missionPlans[id].seed,'pvp',front==='west'?'allies':'soviet')
+  preview($('theaterMap'),missionPlans[id].seed,'pvp',front==='west'?'allies':'soviet',null,relay||requiresRelay(id))
 }
 
 // The optional objective also changes the last line of the field record.

@@ -28,14 +28,14 @@ async function read(table,key){
 export async function slots(){
   return (await read('index')).sort((a,b)=>b.at-a.at)
 }
-export const compatibleSave=version=>version===RULES_VERSION||version==='16.0'
+export const compatibleSave=version=>version===RULES_VERSION||version==='17.0'||version==='16.0'
 
 // Old saves contain resolved nations. New matches keep the original random
 // selections as well, so only those seats draw again on rematch.
 export function rematchOptions(game){
-  if(game.opening)return structuredClone(game.opening)
+  if(game.opening)return {relay:!game.beacon.disabled,...structuredClone(game.opening)}
   const {seed,mode,countries,factions,teams,bots,superWeapons}=game
-  return {seed,mode,countries,factions,teams,bots,superWeapons,
+  return {relay:!game.beacon.disabled,seed,mode,countries,factions,teams,bots,superWeapons,
     control:!!game.control,fleetStart:!!game.fleetStart,ai:bots[1]??false}
 }
 export async function loadSlot(slot){
